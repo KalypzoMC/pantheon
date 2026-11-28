@@ -51,9 +51,10 @@ import org.jspecify.annotations.Nullable;
  * ops called before them (transfers in the sender's queue).
  *
  * <p>A failing unconditional request goes to the outbox with its key, as do all ops of the document collected after
- * it; while the outbox has entries for a document, new unconditional ops go straight into it. A unique violation
- * ({@link DuplicateValueException}) or an invalid request (IAE) is not retried: the ops are dropped, the local value
- * reverts and an ERROR is logged.
+ * it; while the outbox has entries for a document, new unconditional ops collect in one batch that goes into it
+ * after {@link #OUTBOX_LINGER}, at {@value #MAX_OPS} ops, before a conditional request or on {@link #flush}. A unique
+ * violation ({@link DuplicateValueException}) or an invalid request (IAE) is not retried: the ops are dropped, the
+ * local value reverts and an ERROR is logged.
  *
  * <p>Diffs that arise later (ack, rejection) reach the {@link #onDiff} listeners on {@code callbackExecutor}; the
  * diffs of {@link #write} are returned to the caller. Requests are sent on the calling or completing thread, never
@@ -65,6 +66,14 @@ public final class DocWriter {
     public static final int MAX_OPS = 500;
     /** A conditional request waits at most this long for the document's outbox entries to be replayed. */
     public static final Duration OUTBOX_WAIT = Duration.ofSeconds(5);
+    /**
+     * While a document has outbox entries, its open batch collects at most this long (or up to {@value #MAX_OPS} ops)
+     * before it goes to the outbox as one entry.
+     */
+    // shortcut: kill -9 during an outage loses up to 30 s of writes per document; flush() on shutdown loses none
+    public static final Duration OUTBOX_LINGER = Duration.ofSeconds(30);
+
+    Duration outboxLinger = OUTBOX_LINGER; // tests shorten it; read under lock
 
     private final DataBackend backend;
     private final Supplier<ConnectionState> connection;
@@ -247,10 +256,16 @@ public final class DocWriter {
      */
     public CompletableFuture<Void> flush(Duration max) {
         CompletableFuture<Void> idle = new CompletableFuture<>();
+        List<Runnable> after = new ArrayList<>();
         synchronized (lock) {
-            if (allIdle()) idle.complete(null);
-            else idleWaiters.add(idle);
+            if (allIdle()) {
+                idle.complete(null);
+            } else {
+                idleWaiters.add(idle);
+                for (DocState s : List.copyOf(docs.values())) pump(s, after); // lingering batches go to the outbox now
+            }
         }
+        run(after);
         return idle.completeOnTimeout(null, max.toMillis(), TimeUnit.MILLISECONDS).thenRun(this::moveRestToOutbox);
     }
 
@@ -329,6 +344,7 @@ public final class DocWriter {
             boolean outboxed = flushed || outbox.hasEntries(Outbox.docKey(s.ref));
             switch (head) {
                 case Batch b -> {
+                    if (outboxed && lingers(s, b)) return;
                     close(s, b);
                     s.queue.pollFirst();
                     if (outboxed) {
@@ -363,6 +379,32 @@ public final class DocWriter {
                 after.add(() -> waiters.forEach(w -> w.complete(null)));
             }
         }
+    }
+
+    /**
+     * During an outage the open batch at the end of the queue stays open and collects, so the outbox gets one entry per
+     * {@link #OUTBOX_LINGER} instead of one per call. A full batch, a waiting flush or shutdown sends it on at once.
+     */
+    private boolean lingers(DocState s, Batch b) {
+        if (flushed || !idleWaiters.isEmpty() || b.request != null || s.queue.size() > 1 || b.ops.size() >= MAX_OPS) {
+            return false;
+        }
+        if (!s.lingering) {
+            s.lingering = true;
+            CompletableFuture.delayedExecutor(outboxLinger.toMillis(), TimeUnit.MILLISECONDS)
+                    .execute(() -> lingerEnded(s));
+        }
+        return true;
+    }
+
+    private void lingerEnded(DocState s) {
+        List<Runnable> after = new ArrayList<>();
+        synchronized (lock) {
+            s.lingering = false;
+            if (s.inFlight == null && s.queue.peekLast() instanceof Batch b) close(s, b);
+            pump(s, after);
+        }
+        run(after);
     }
 
     private enum Start { SEND, FAILED, WAIT }
@@ -732,6 +774,7 @@ public final class DocWriter {
         final Set<String> outboxKeys = new HashSet<>();
         @Nullable Item inFlight;
         boolean inFlightInOutbox; // flush wrote the in-flight batch to the outbox already
+        boolean lingering; // a linger timer is scheduled (at most one per document)
         int refs;
         long calls; // numbers the write calls, so a rejected batch can be split per call
 

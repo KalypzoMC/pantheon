@@ -113,7 +113,7 @@ class OutboxDrainerTest {
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "a")));
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "b")));
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "c")));
-        assertThat(outbox.pendingByDoc().get(Outbox.docKey(alice))).hasSize(3);
+        assertThat(outbox.pendingByDoc().get(Outbox.docKey(alice))).hasSize(1); // the rest collects (OUTBOX_LINGER)
         assertThat(handle.view("economy")).containsEntry("coins", 103L);
 
         network.restore();

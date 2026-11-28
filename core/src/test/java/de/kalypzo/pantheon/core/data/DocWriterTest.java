@@ -247,17 +247,17 @@ class DocWriterTest {
 
     @Test
     void laterOpsQueueBehindOutboxEntries() {
+        writer.outboxLinger = Duration.ofMillis(100);
         writer.write(alice, List.of(inc(COINS, 1)));
         writer.write(alice, List.of(inc(COINS, 2)));
         writer.write(alice, List.of(set(TAG, "b")));
 
         backend.fail(0, new DataUnavailableException("down"));
+        writer.write(alice, List.of(inc(KILLS, 1)));                // joins the collecting batch
 
+        await().atMost(Duration.ofSeconds(5)).until(() -> outbox.entries.size() == 2);
         assertThat(outbox.entries).extracting(e -> e.request().ops()).containsExactly(
-                List.of(inc(COINS, 1)), List.of(inc(COINS, 2), set(TAG, "b")));
-        writer.write(alice, List.of(inc(KILLS, 1)));
-        assertThat(outbox.entries).hasSize(3);
-        assertThat(outbox.entries.getLast().request().ops()).containsExactly(inc(KILLS, 1));
+                List.of(inc(COINS, 1)), List.of(inc(COINS, 2), set(TAG, "b"), inc(KILLS, 1)));
         assertThat(backend.calls).hasSize(1);                       // nothing overtakes the outbox
         assertThat(outbox.entries).extracting(OutboxEntry::docKey).containsOnly(Outbox.docKey(alice));
 
@@ -267,6 +267,71 @@ class DocWriterTest {
         }
         writer.write(alice, List.of(inc(KILLS, 1)));
         assertThat(backend.calls).hasSize(2);
+    }
+
+    @Test
+    void outboxedWritesMergeIntoOneEntry() {
+        writer.outboxLinger = Duration.ofMillis(300);
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        assertThat(outbox.entries).hasSize(1);
+
+        for (int i = 0; i < 10; i++) writer.write(alice, List.of(inc(COINS, 1)));
+        assertThat(outbox.entries).hasSize(1);                      // collected until the linger ends
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> outbox.entries.size() > 1);
+        assertThat(outbox.entries).hasSize(2);
+        assertThat(outbox.entries.getLast().request().ops()).containsExactly(inc(COINS, 10));
+        assertThat(backend.calls).hasSize(1);
+    }
+
+    @Test
+    void fullLingeringBatchGoesToOutboxAtOnce() {
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        for (int i = 0; i < DocWriter.MAX_OPS / 2; i++) writer.write(alice, List.of(inc(COINS, 1), inc(KILLS, 1)));
+
+        assertThat(outbox.entries).hasSize(2);                      // MAX_OPS reached, no OUTBOX_LINGER wait
+        assertThat(outbox.entries.getLast().request().ops()).hasSize(DocWriter.MAX_OPS);
+        writer.write(alice, List.of(inc(COINS, 1)));
+        assertThat(outbox.entries).hasSize(2);                      // the next batch collects again
+    }
+
+    @Test
+    void flushMovesLingeringBatchToOutbox() throws Exception {
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        for (int i = 0; i < 10; i++) writer.write(alice, List.of(inc(COINS, 1)));
+        assertThat(outbox.entries).hasSize(1);
+
+        writer.flush(Duration.ofSeconds(10)).get(1, TimeUnit.SECONDS); // does not wait for OUTBOX_LINGER
+
+        assertThat(outbox.entries).extracting(e -> e.request().ops())
+                .containsExactly(List.of(inc(COINS, 1)), List.of(inc(COINS, 10)));
+    }
+
+    @Test
+    void conditionalClosesLingeringBatch() {
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        writer.write(alice, List.of(inc(COINS, 2)));
+        assertThat(outbox.entries).hasSize(1);                      // collecting
+
+        CompletableFuture<ApplyResult> result =
+                writer.writeConditional(alice, List.of(new FieldOp.Withdraw(COINS, 1)), List.of());
+
+        assertThat(outbox.entries).extracting(e -> e.request().ops())
+                .containsExactly(List.of(inc(COINS, 1)), List.of(inc(COINS, 2)));
+        assertThat(result).isNotDone();
+        writer.write(alice, List.of(inc(KILLS, 1)));                // behind the conditional, not in the outbox
+        assertThat(outbox.entries).hasSize(2);
+
+        for (OutboxEntry e : List.copyOf(outbox.entries)) {
+            outbox.remove(e.idempotencyKey());
+            writer.outboxAcked(e.idempotencyKey(), new ApplyResult(true, List.of()));
+        }
+        assertThat(backend.calls).hasSize(2);
+        assertThat(backend.calls.get(1).request().ops()).containsExactly(new FieldOp.Withdraw(COINS, 1));
     }
 
     @Test
