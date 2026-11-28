@@ -120,6 +120,10 @@ player.audit().action(ShopAudit.BUY, d -> d.with("item", "diamond_sword"));
 pantheon.audit().hideCommand(getCommand("msg"));
 ```
 
+### Projekte auf Pantheon
+[Pantebex](pantebex.md) liefert Tebex-Bestellungen über Webhooks und Agora in Echtzeit aus. Es ist ein eigenes Repo
+und nutzt `agora-client` direkt.
+
 ### Lebenszyklus pro Plugin
 Pantheon legt pro Plugin eine eigene Instanz an. Sie wird **nach** dem `onDisable` des Plugins abgebaut
 (`PluginDisableEvent`, geschlossen auf dem nächsten Tick): Alle `onChange`-Abos der Instanz werden entfernt, laufende
