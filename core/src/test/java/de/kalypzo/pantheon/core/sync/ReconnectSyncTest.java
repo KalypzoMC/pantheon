@@ -71,7 +71,7 @@ class ReconnectSyncTest {
             writer = new DocWriter(backend, outbox, Clock.systemUTC(), Runnable::run, log);
             engine = new PlayerDataEngine(backend, writer, Runnable::run, log);
             stores = new StoreRegistry(backend, writer, Runnable::run, log);
-            drainer = new OutboxDrainer(outbox, backend, writer, Clock.systemUTC(), scheduler, log);
+            drainer = new OutboxDrainer(outbox, backend, writer, scheduler, log);
             sync = new ReconnectSync(backend, engine, stores, drainer);
             backend.start(sync);
         }

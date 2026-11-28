@@ -1,10 +1,10 @@
 package de.kalypzo.pantheon.core.outbox;
 
+import de.kalypzo.pantheon.core.Futures;
 import de.kalypzo.pantheon.core.backend.DataBackend;
 import de.kalypzo.pantheon.core.data.DocWriter;
 import de.kalypzo.pantheon.core.data.wire.ApplyResult;
 import de.kalypzo.pantheon.data.DuplicateValueException;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -16,8 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -58,17 +56,16 @@ public final class OutboxDrainer implements AutoCloseable {
     private @Nullable ScheduledFuture<?> expiry;                    // guarded by lock
     private boolean closed;                                         // guarded by lock
 
-    public OutboxDrainer(Outbox outbox, DataBackend backend, DocWriter writer, Clock clock,
+    public OutboxDrainer(Outbox outbox, DataBackend backend, DocWriter writer,
                          ScheduledExecutorService scheduler) {
-        this(outbox, backend, writer, clock, scheduler, Logger.getLogger(OutboxDrainer.class.getName()));
+        this(outbox, backend, writer, scheduler, Logger.getLogger(OutboxDrainer.class.getName()));
     }
 
-    public OutboxDrainer(Outbox outbox, DataBackend backend, DocWriter writer, Clock clock,
+    public OutboxDrainer(Outbox outbox, DataBackend backend, DocWriter writer,
                          ScheduledExecutorService scheduler, Logger log) {
         this.outbox = Objects.requireNonNull(outbox, "outbox");
         this.backend = Objects.requireNonNull(backend, "backend");
         this.writer = Objects.requireNonNull(writer, "writer");
-        Objects.requireNonNull(clock, "clock"); // ages are decided by the outbox's clock only (one source)
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.log = Objects.requireNonNull(log, "log");
         this.appendSubscription = writer.onOutboxAppend(this::wake);
@@ -289,7 +286,7 @@ public final class OutboxDrainer implements AutoCloseable {
 
         /** True to go on with the next entry, false if a retry is scheduled or the lane stopped. */
         private boolean handle(OutboxEntry entry, @Nullable ApplyResult r, @Nullable Throwable e) {
-            Throwable cause = e == null ? null : unwrap(e);
+            Throwable cause = e == null ? null : Futures.unwrap(e);
             String key = entry.idempotencyKey();
             if (e == null && r != null && r.applied()) {
                 done(entry);
@@ -345,13 +342,5 @@ public final class OutboxDrainer implements AutoCloseable {
                 log.log(Level.WARNING, "Could not remove " + key + " from the outbox", ex);
             }
         }
-    }
-
-    private static Throwable unwrap(Throwable e) {
-        Throwable t = e;
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 }

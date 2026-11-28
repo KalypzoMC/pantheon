@@ -6,9 +6,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +65,7 @@ public final class LoginCoordinator {
         Objects.requireNonNull(name, "name");
         return engine.load(player, name, loginTimeout).handle((doc, e) -> e == null
                 ? allowed(player, doc)
-                : new LoginOutcome.Denied(unwrap(e)));
+                : new LoginOutcome.Denied(e));
     }
 
     /**
@@ -126,13 +124,5 @@ public final class LoginCoordinator {
     private void cancelTimer(UUID player) {
         ScheduledFuture<?> timer = awaitingJoin.remove(player);
         if (timer != null) timer.cancel(false);
-    }
-
-    private static Throwable unwrap(Throwable e) {
-        Throwable t = e;
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 }

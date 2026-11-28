@@ -1,5 +1,6 @@
 package de.kalypzo.pantheon.core.player;
 
+import de.kalypzo.pantheon.core.Futures;
 import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.data.ChangeDispatcher;
 import de.kalypzo.pantheon.core.data.DocHandle;
@@ -40,9 +41,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -114,7 +113,7 @@ public final class PlayerDataEngine implements AutoCloseable {
         CompletableFuture<Doc> result = new CompletableFuture<>();
         call.copy().orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS).whenComplete((rows, e) -> {
             if (e != null) {
-                failed(entry, call, timeout, unwrap(e), result);
+                failed(entry, call, timeout, Futures.unwrap(e), result);
             } else {
                 loaded(entry, name, rows, call, result);
             }
@@ -354,14 +353,6 @@ public final class PlayerDataEngine implements AutoCloseable {
     private Optional<Doc> hit(DocSnapshot s) {
         if (!(s.doc() instanceof PlayerDoc p) || s.rows().isEmpty()) return Optional.empty();
         return Optional.of(SnapshotDoc.of(p.player().toString(), target(p.player()), s.rows()));
-    }
-
-    private static Throwable unwrap(Throwable e) {
-        Throwable t = e;
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 
     private static final class Held {

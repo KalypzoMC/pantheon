@@ -1,5 +1,6 @@
 package de.kalypzo.pantheon.core.data;
 
+import de.kalypzo.pantheon.core.Futures;
 import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.backend.ConnectionState;
 import de.kalypzo.pantheon.core.backend.DataBackend;
@@ -31,9 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -469,7 +468,7 @@ public final class DocWriter {
                 pump(s, after);
             }
             after.addFirst(() -> {
-                if (e != null) c.result.completeExceptionally(unwrap(e));
+                if (e != null) c.result.completeExceptionally(Futures.unwrap(e));
                 else c.result.complete(r);
             });
             run(after);
@@ -484,7 +483,7 @@ public final class DocWriter {
                 pump(s, after);
             }
             after.addFirst(() -> {
-                if (e != null) d.result.completeExceptionally(unwrap(e));
+                if (e != null) d.result.completeExceptionally(Futures.unwrap(e));
                 else d.result.complete(r);
             });
             run(after);
@@ -505,7 +504,7 @@ public final class DocWriter {
                 pump(s, after);
             }
             after.addFirst(() -> {
-                if (e != null) t.result.completeExceptionally(unwrap(e));
+                if (e != null) t.result.completeExceptionally(Futures.unwrap(e));
                 else t.result.complete(r);
             });
             run(after);
@@ -519,7 +518,7 @@ public final class DocWriter {
             boolean alreadyInOutbox = s.inFlightInOutbox;
             s.inFlightInOutbox = false;
             String key = b.request.idempotencyKey();
-            Throwable cause = e == null ? null : unwrap(e);
+            Throwable cause = e == null ? null : Futures.unwrap(e);
             if (e == null && r.applied()) {
                 ack(s, key, r.rows(), after);
             } else if (cause == null || cause instanceof DuplicateValueException
@@ -694,14 +693,6 @@ public final class DocWriter {
 
     private String newKey() {
         return UuidV7.next(clock).toString();
-    }
-
-    private static Throwable unwrap(Throwable e) {
-        Throwable t = e;
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 
     private static void run(List<Runnable> actions) {

@@ -87,7 +87,7 @@ class OutboxDrainerTest {
         });
         outbox = Outbox.open(dir.resolve("outbox.db"), clock, log);
         writer = new DocWriter(node, outbox, clock, Runnable::run, log);
-        drainer = new OutboxDrainer(outbox, node, writer, clock, scheduler, log);
+        drainer = new OutboxDrainer(outbox, node, writer, scheduler, log);
     }
 
     @AfterEach
@@ -229,7 +229,7 @@ class OutboxDrainerTest {
     void failedSendWhileConnectedIsReplayedWithoutReconnect() {
         FlakyBackend flaky = new FlakyBackend(node);
         DocWriter direct = new DocWriter(flaky, node::state, outbox, clock, Runnable::run, log);
-        try (OutboxDrainer own = new OutboxDrainer(outbox, flaky, direct, clock, scheduler, log)) {
+        try (OutboxDrainer own = new OutboxDrainer(outbox, flaky, direct, scheduler, log)) {
             DocHandle handle = direct.acquire(alice);
             flaky.failNext = 1; // e.g. a deadline: the connection stays CONNECTED, no drain() comes
             direct.write(alice, List.of(new FieldOp.Inc(COINS, 1)));

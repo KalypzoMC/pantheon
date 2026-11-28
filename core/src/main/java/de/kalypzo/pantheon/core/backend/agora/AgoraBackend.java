@@ -38,6 +38,7 @@ import de.kalypzo.pantheon.agora.AgoraConnection;
 import de.kalypzo.pantheon.agora.ConnectionListener;
 import de.kalypzo.pantheon.agora.NodeConfig;
 import de.kalypzo.pantheon.agora.NodeStateSupplier;
+import de.kalypzo.pantheon.core.Futures;
 import de.kalypzo.pantheon.core.audit.AuditBundle;
 import de.kalypzo.pantheon.core.audit.TimelineResult;
 import de.kalypzo.pantheon.core.audit.TimelineSpec;
@@ -355,7 +356,7 @@ public final class AgoraBackend implements Backend {
         return ack.orTimeout(BARRIER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS).handle((v, e) -> {
             barriers.remove(id);
             if (e == null) return null;
-            Throwable cause = unwrap(e);
+            Throwable cause = Futures.unwrap(e);
             if (cause instanceof TimeoutException) {
                 throw new DataUnavailableException("stream barrier not acknowledged within 5 s");
             }
@@ -590,13 +591,6 @@ public final class AgoraBackend implements Backend {
 
     private static ExpectedOnlinePlayerException offline(UUID player) {
         return new ExpectedOnlinePlayerException(player, ExpectedOnlinePlayerException.Scope.NETWORK);
-    }
-
-    private static Throwable unwrap(Throwable t) {
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 
     // ---------- internals: stream ----------

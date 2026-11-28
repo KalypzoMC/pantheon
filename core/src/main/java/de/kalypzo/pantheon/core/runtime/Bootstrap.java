@@ -115,7 +115,7 @@ public final class Bootstrap {
             Outbox outbox = Outbox.open(dataFolder.resolve(OUTBOX_FILE), clock, log);
             built.add(outbox);
             DocWriter writer = new DocWriter(backend, outbox, clock, writerCallbacks, log);
-            OutboxDrainer drainer = new OutboxDrainer(outbox, backend, writer, clock, scheduler, log);
+            OutboxDrainer drainer = new OutboxDrainer(outbox, backend, writer, scheduler, log);
             built.add(drainer);
             PlayerDataEngine players = new PlayerDataEngine(backend, writer, listenerExecutor, log);
             built.add(players);
