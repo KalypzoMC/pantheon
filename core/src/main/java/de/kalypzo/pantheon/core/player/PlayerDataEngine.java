@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -74,7 +73,7 @@ public final class PlayerDataEngine implements AutoCloseable {
     private final Object lock = new Object();
     private final Map<UUID, Held> held = new ConcurrentHashMap<>(); // written under lock
     /** Players this node sent {@code releasePlayer} for; the next load waits for a stream barrier first (R45). */
-    private final Set<UUID> released = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Object> released = new ConcurrentHashMap<>();
     private final Subscription docChanged;
     private final Subscription diffs;
 
@@ -106,7 +105,7 @@ public final class PlayerDataEngine implements AutoCloseable {
                 h = new Held(player, ref, handle, new LiveDoc(player.toString(), handle, target(player)));
                 held.put(player, h);
             }
-            afterRelease = released.remove(player);
+            afterRelease = released.remove(player) != null;
         }
         Held entry = h;
         CompletableFuture<Void> barrier = afterRelease ? backend.streamBarrier()
@@ -283,8 +282,7 @@ public final class PlayerDataEngine implements AutoCloseable {
         call.thenRun(() -> {
             synchronized (lock) { // a load either sees the mark (and waits for the barrier) or the release is not sent
                 if (!held.containsKey(player)) {
-                    released.add(player);
-                    backend.releasePlayer(player);
+                    markReleased(player);
                 }
             }
         });
@@ -294,8 +292,15 @@ public final class PlayerDataEngine implements AutoCloseable {
     private void releaseHolder(Held h) {
         changes.reset(h.player);
         writer.release(h.ref);
-        released.add(h.player);
-        backend.releasePlayer(h.player); // fire-and-forget, cheap under the lock
+        markReleased(h.player);
+    }
+
+    /** Callers hold {@code lock}. The mark goes only after a barrier requested once the release was sent succeeded. */
+    private void markReleased(UUID player) {
+        Object token = new Object();
+        released.put(player, token);
+        backend.releasePlayer(player); // fire-and-forget, cheap under the lock
+        backend.streamBarrier().thenRun(() -> released.remove(player, token)); // a failed barrier keeps the mark
     }
 
     // ---------- writes and changes ----------
