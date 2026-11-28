@@ -783,8 +783,8 @@ Paper-Servern herunterfährt. Dafür schreibt Pantheon sie in eine lokale SQLite
   eine Outbox gibt es für sie nicht.
 
 Im Normalbetrieb kostet die Outbox also nichts. Während eines Ausfalls sammelt Pantheon Writes bis zu 30 Sekunden (oder
-500 Operationen) pro Dokument im Speicher, bevor sie in die Outbox gehen. Bei `kill -9` gehen diese Writes und die Requests im Flug
-verloren, ein normaler Shutdown verliert nichts. Bei einem Stromausfall können zusätzlich Einträge seit dem letzten
+500 Operationen) pro Dokument im Speicher, bevor sie in die Outbox gehen. Bei `kill -9` gehen diese Writes und die
+Requests im Flug verloren, ein normaler Shutdown verliert nichts. Bei einem Stromausfall können zusätzlich Einträge seit dem letzten
 SQLite-Checkpoint verloren gehen (WAL, `synchronous=NORMAL`).
 
 ```sql
