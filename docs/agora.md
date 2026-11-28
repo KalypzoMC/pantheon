@@ -772,9 +772,9 @@ Paper-Servern herunterfährt. Dafür schreibt Pantheon sie in eine lokale SQLite
 
 **Wann geschrieben wird.** Nur, was nicht sofort bestätigt wird:
 
-- Scheitert ein unbedingter Request (Agora nicht erreichbar, Deadline überschritten), kommen er und alle danach
-  gesammelten Operationen für dasselbe Dokument sofort in die Outbox. Es gibt keinen zweiten Wiederholungspfad im
-  Speicher. Der Drainer wiederholt mit Backoff von 1 bis 30 Sekunden.
+- Scheitert ein unbedingter Request (Agora nicht erreichbar, Deadline überschritten), sammelt Pantheon ihn und alle
+  danach gesammelten Operationen für dasselbe Dokument bis zu 30 Sekunden (höchstens 500 Operationen) im Speicher.
+  Danach gehen sie in die Outbox. Der Drainer wiederholt mit Backoff von 1 bis 30 Sekunden.
 - Solange für ein Dokument Einträge in der Outbox stehen, kommen neue Operationen dahinter. So bleibt die Reihenfolge
   pro Dokument erhalten.
 - Beim Stoppen des Servers wartet Pantheon bis zu 10 Sekunden auf laufende Requests und schreibt den Rest in die
@@ -782,8 +782,8 @@ Paper-Servern herunterfährt. Dafür schreibt Pantheon sie in eine lokale SQLite
   läuft parallel dazu innerhalb derselben 10 Sekunden. Audit-Einträge, die dann noch im Puffer stehen, sind verloren,
   eine Outbox gibt es für sie nicht.
 
-Im Normalbetrieb kostet die Outbox also nichts. Während eines Ausfalls sammelt Pantheon Writes bis zu 30 Sekunden pro
-Dokument im Speicher, bevor sie in die Outbox gehen. Bei `kill -9` gehen diese Writes und die Requests im Flug
+Im Normalbetrieb kostet die Outbox also nichts. Während eines Ausfalls sammelt Pantheon Writes bis zu 30 Sekunden (oder
+500 Operationen) pro Dokument im Speicher, bevor sie in die Outbox gehen. Bei `kill -9` gehen diese Writes und die Requests im Flug
 verloren, ein normaler Shutdown verliert nichts. Bei einem Stromausfall können zusätzlich Einträge seit dem letzten
 SQLite-Checkpoint verloren gehen (WAL, `synchronous=NORMAL`).
 
