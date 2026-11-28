@@ -57,7 +57,7 @@ final class PaperPlayerService implements PlayerService {
     NetworkPanPlayer network(UUID uuid, @Nullable String name) {
         var started = runtime.started();
         return new NetworkPanPlayer(uuid, started.presence(), runtime::localPlayer, started.backend(),
-                started.backend(), language, provider, runtime.mainThread(), name, started.nodeId(),
+                started.backend(), language, provider, name, started.nodeId(),
                 runtime.audit()::player);
     }
 
@@ -72,7 +72,7 @@ final class PaperPlayerService implements PlayerService {
     @Override
     public LocalPanPlayer local(Player player) {
         Objects.requireNonNull(player, "player");
-        return view(runtime.panPlayers().local(player));
+        return view(runtime.local(player));
     }
 
     @Override

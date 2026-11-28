@@ -19,7 +19,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -37,8 +36,6 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Stays free of Bukkit (R9): a player on this server is its own audience through its {@link LocalPanPlayer}, its
  * position comes from {@link LocalPanPlayer#location()}. Thread safe.
- *
- * <p>{@code mainThread} is part of the constructor of the card but unused here: Bukkit is read by the local handle.
  */
 public final class NetworkPanPlayer implements PanPlayer {
 
@@ -51,7 +48,6 @@ public final class NetworkPanPlayer implements PanPlayer {
     private final PresenceBackend presenceBackend;
     private final LanguageImpl language;
     private final LanguageProvider provider;
-    private final Executor mainThread;
     private final @Nullable String knownName;
     private final @Nullable String nodeId;
     private final Function<UUID, AuditLog> audit;
@@ -60,8 +56,8 @@ public final class NetworkPanPlayer implements PanPlayer {
     /** @param audit the audit log of a player (P-36: the node's one buffer, audit §4) */
     public NetworkPanPlayer(UUID uuid, PresenceCache presence, Function<UUID, Optional<LocalPanPlayer>> local,
                             MessageBackend messages, PresenceBackend presenceBackend, LanguageImpl language,
-                            LanguageProvider provider, Executor mainThread, Function<UUID, AuditLog> audit) {
-        this(uuid, presence, local, messages, presenceBackend, language, provider, mainThread, null, null, audit);
+                            LanguageProvider provider, Function<UUID, AuditLog> audit) {
+        this(uuid, presence, local, messages, presenceBackend, language, provider, null, null, audit);
     }
 
     /**
@@ -71,7 +67,7 @@ public final class NetworkPanPlayer implements PanPlayer {
      */
     public NetworkPanPlayer(UUID uuid, PresenceCache presence, Function<UUID, Optional<LocalPanPlayer>> local,
                             MessageBackend messages, PresenceBackend presenceBackend, LanguageImpl language,
-                            LanguageProvider provider, Executor mainThread, @Nullable String knownName,
+                            LanguageProvider provider, @Nullable String knownName,
                             @Nullable String nodeId, Function<UUID, AuditLog> audit) {
         this.uuid = Objects.requireNonNull(uuid, "uuid");
         this.presence = Objects.requireNonNull(presence, "presence");
@@ -80,8 +76,7 @@ public final class NetworkPanPlayer implements PanPlayer {
         this.presenceBackend = Objects.requireNonNull(presenceBackend, "presenceBackend");
         this.language = Objects.requireNonNull(language, "language");
         this.provider = Objects.requireNonNull(provider, "provider");
-        this.mainThread = Objects.requireNonNull(mainThread, "mainThread");
-        this.knownName = knownName;
+            this.knownName = knownName;
         this.nodeId = nodeId;
         this.audit = Objects.requireNonNull(audit, "audit");
         this.pointers = Pointers.builder()

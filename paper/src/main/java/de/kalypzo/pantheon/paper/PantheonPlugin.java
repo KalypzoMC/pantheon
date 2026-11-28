@@ -111,7 +111,7 @@ public class PantheonPlugin extends JavaPlugin implements Listener {
                 () -> own.message(CommonMessage.DATA_UNAVAILABLE).component(own.defaultLocale()), getLogger(),
                 (self, player) -> ownPantheon.paperPlayers().network(player.getUniqueId(), player.getName()),
                 rt.traces());
-        rt.panPlayers(lifecycle.localFactory());
+        rt.localPlayerFactory(lifecycle.localFactory());
         started.backend().answerLocations(lifecycle::resolveLocation);
         getServer().getPluginManager().registerEvents(lifecycle, this);
         PaperArrivals arrivals = new PaperArrivals(getServer(), uuid -> rt.localPlayers().get(uuid).isPresent(),

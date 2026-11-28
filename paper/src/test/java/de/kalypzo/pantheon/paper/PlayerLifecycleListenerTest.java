@@ -93,7 +93,7 @@ class PlayerLifecycleListenerTest {
         LocalPanPlayer local = runtime().localPlayers().get(player.getUniqueId()).orElseThrow();
         assertThat(local.bukkit()).isSameAs(player);
         assertThat(local.data().get(PlayerFields.NAME)).isEqualTo("Notch");
-        assertThat(runtime().panPlayers().local(player)).isSameAs(local);
+        assertThat(runtime().local(player)).isSameAs(local);
         assertThat(loads).singleElement().satisfies(e -> {
             assertThat(e.uniqueId()).isEqualTo(player.getUniqueId());
             assertThat(e.data().get(PlayerFields.NAME)).isEqualTo("Notch");

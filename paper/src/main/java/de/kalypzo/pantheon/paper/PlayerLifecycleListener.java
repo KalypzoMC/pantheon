@@ -15,8 +15,6 @@ import de.kalypzo.pantheon.player.PanPlayerLoadEvent;
 import de.kalypzo.pantheon.world.NetworkLocation;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,11 +24,11 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -92,55 +90,17 @@ public final class PlayerLifecycleListener implements Listener {
         this.log = Objects.requireNonNull(log, "log");
     }
 
-    /**
-     * The handles of the players on this server, for the runtime (hooks, tests). The network-wide view is the
-     * {@link PaperPlayerService} of each plugin.
-     */
-    public PanPlayerFactory localFactory() {
-        return new PanPlayerFactory() {
-            @Override
-            public LocalPanPlayer local(Player player) {
-                // not joined (yet) through this listener: a handle of an ended session, never null
-                return players.get(player.getUniqueId()).orElseGet(() -> ended(player));
-            }
-
-            @Override
-            public Optional<PanPlayer> online(UUID uuid) {
-                throw networkView();
-            }
-
-            @Override
-            public Optional<PanPlayer> online(String name) {
-                throw networkView();
-            }
-
-            @Override
-            public Collection<PanPlayer> online() {
-                throw networkView();
-            }
-
-            @Override
-            public Collection<LocalPanPlayer> onlineLocal() {
-                return List.copyOf(players.all());
-            }
-
-            private UnsupportedOperationException networkView() {
-                return new UnsupportedOperationException("Players of the whole network: Pantheon.players()");
-            }
-        };
+    /** The handles of the players on this server, for the runtime (hooks, tests). */
+    public Function<Player, LocalPanPlayer> localFactory() {
+        // not joined (yet) through this listener: a handle of an ended session, never null
+        return player -> players.get(player.getUniqueId()).orElseGet(() -> ended(player));
     }
 
     /** Answers location requests for players on this server: read on the main thread. */
     public CompletableFuture<Optional<NetworkLocation>> resolveLocation(UUID uuid) {
         Optional<LocalPanPlayerImpl> local = players.get(uuid);
         if (local.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
-        Player bukkit;
-        try {
-            bukkit = local.get().bukkit();
-        } catch (RuntimeException e) { // quit in the meantime
-            return CompletableFuture.completedFuture(Optional.empty());
-        }
-        return locate(bukkit).thenApply(Optional::of);
+        return local.get().location().thenApply(Optional::of);
     }
 
     // ---------- login ----------
@@ -255,13 +215,5 @@ public final class PlayerLifecycleListener implements Listener {
 
     private LocalPanPlayerImpl ended(Player player) {
         return LocalPanPlayerImpl.ended(player, mainThread, nodeId, self -> panPlayer.apply(self, player));
-    }
-
-    private CompletableFuture<NetworkLocation> locate(Player player) {
-        return CompletableFuture.supplyAsync(() -> {
-            Location l = player.getLocation();
-            return new NetworkLocation(nodeId, l.getWorld().getName(), l.getX(), l.getY(), l.getZ(), l.getYaw(),
-                    l.getPitch());
-        }, mainThread);
     }
 }
