@@ -228,6 +228,8 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
             DocHandle h = docs.get(id);
             if (c.deleted()) {
                 if (h == null) return;
+                // shortcut: a late localDiffs fire racing this delete can report 12->0 twice (after is always
+                // current), keep a bounded tombstone if listeners ever need exactly-once deletes
                 diffs = h.accept(c);
                 if (h.pending().isEmpty()) { // pending own ops (called after the delete) recreate it
                     docs.remove(id);
@@ -357,8 +359,8 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
                 Map<String, Map<String, Object>> last = reported.computeIfAbsent(id, k -> new HashMap<>());
                 Map<String, Object> before = last.getOrDefault(ns, diff.before());
                 Map<String, Object> after = h == null ? Map.of() : h.view(ns);
+                last.put(ns, after); // also when skipped, so a later report's before is not stale
                 if (before.equals(after)) continue;
-                last.put(ns, after);
                 registry.fire(ref, id, before, after);
             }
             if (h == null) reported.remove(id); // gone: nothing more to report

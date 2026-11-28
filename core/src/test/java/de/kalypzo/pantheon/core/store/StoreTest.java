@@ -143,6 +143,7 @@ class StoreTest {
         @Override
         public void close() {
             registry.close();
+            listeners.shutdownNow();
             outbox.close();
         }
     }
@@ -538,7 +539,7 @@ class StoreTest {
     }
 
     @Test
-    void onChangeBeforeIsBestEffortAndStaleEventsStayIgnored() {
+    void onChangeBeforeIsBestEffortAndStaleEventsStayIgnored() throws Exception {
         int old = StoreRegistry.knownLimit;
         StoreRegistry.knownLimit = 2;
         Backend[] holder = new Backend[1];
@@ -572,6 +573,7 @@ class StoreTest {
             bs.create("d3", d -> d.set(COINS, 3L)).join(); // evicts d1 (limit 2)
             bs.doc("d1").inc(COINS, 4);
             await().untilAsserted(() -> assertThat(seen).contains("d1:0->5"));
+            n.drainListeners();
             assertThat(seen).containsExactly("d1:0->1", "d2:0->2", "d3:0->3", "d1:0->5"); // duplicates did not refire
         } finally {
             StoreRegistry.knownLimit = old;
