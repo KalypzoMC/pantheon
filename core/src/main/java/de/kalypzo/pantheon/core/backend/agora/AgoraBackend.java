@@ -506,8 +506,8 @@ public final class AgoraBackend implements Backend {
     @Override
     public void deliver(UUID player, Delivery delivery) {
         Objects.requireNonNull(delivery, "delivery");
-        // Fire-and-forget; lost while disconnected (agora §8).
-        connection.send(NodeMessage.newBuilder().setSendDelivery(SendDelivery.newBuilder()
+        // Fire-and-forget; lost while disconnected (agora §8) or while the stream is backed up.
+        connection.trySend(NodeMessage.newBuilder().setSendDelivery(SendDelivery.newBuilder()
                 .setPlayer(player.toString()).setDelivery(ProtoMapper.toProto(delivery))).build());
     }
 

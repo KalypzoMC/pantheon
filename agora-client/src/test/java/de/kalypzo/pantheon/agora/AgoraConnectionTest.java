@@ -173,6 +173,50 @@ class AgoraConnectionTest {
         return connection;
     }
 
+    /** A channel whose calls never report ready, like a stream with a full send buffer. */
+    private ManagedChannel notReadyChannel() {
+        return new ManagedChannel() {
+            @Override public ManagedChannel shutdown() { return channel.shutdown(); }
+            @Override public boolean isShutdown() { return channel.isShutdown(); }
+            @Override public boolean isTerminated() { return channel.isTerminated(); }
+            @Override public ManagedChannel shutdownNow() { return channel.shutdownNow(); }
+            @Override public boolean awaitTermination(long t, TimeUnit u) throws InterruptedException {
+                return channel.awaitTermination(t, u);
+            }
+            @Override public String authority() { return channel.authority(); }
+            @Override
+            public <ReqT, RespT> io.grpc.ClientCall<ReqT, RespT> newCall(io.grpc.MethodDescriptor<ReqT, RespT> m,
+                                                                         io.grpc.CallOptions o) {
+                return new io.grpc.ForwardingClientCall.SimpleForwardingClientCall<>(channel.newCall(m, o)) {
+                    @Override public boolean isReady() { return false; }
+                };
+            }
+        };
+    }
+
+    @Test
+    void trySendReturnsFalseWhenStreamNotReady() {
+        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, scheduler, Duration.ofSeconds(5),
+                Duration.ofSeconds(10), notReadyChannel(), Clock.systemUTC(), RandomGenerator.getDefault());
+        connection.start();
+        await().until(() -> connection.connected());
+        int before = received.size();
+        NodeMessage m = NodeMessage.newBuilder().setHeartbeat(Heartbeat.getDefaultInstance()).build();
+
+        assertThat(connection.trySend(m)).isFalse();
+        assertThat(connection.send(m)).isTrue();
+        await().until(() -> received.size() == before + 1); // only the send() arrived
+    }
+
+    @Test
+    void connectsWhileStreamNotYetReady() {
+        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, scheduler, Duration.ofSeconds(5),
+                Duration.ofSeconds(10), notReadyChannel(), Clock.systemUTC(), RandomGenerator.getDefault());
+        connection.start();
+        await().until(() -> connection.connected());
+        assertThat(connectedAfterHello).containsExactly(true); // Hello and the first barrier are untouched
+    }
+
     @Test
     void sendsAuthMetadataOnEveryCall() throws Exception {
         conn(Duration.ofSeconds(5), Duration.ofSeconds(10)).start();

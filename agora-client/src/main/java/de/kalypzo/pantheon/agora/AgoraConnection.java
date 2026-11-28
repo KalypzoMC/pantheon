@@ -16,6 +16,7 @@ import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.stub.ClientCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 
 import java.time.Clock;
@@ -44,6 +45,7 @@ public final class AgoraConnection implements AutoCloseable {
     static final Duration DEFAULT_DEADLINE = Duration.ofSeconds(5);
     static final Duration DEFAULT_HEARTBEAT = Duration.ofSeconds(10);
     static final Duration KEEPALIVE = Duration.ofSeconds(10);
+    static final int ON_READY_THRESHOLD = 4 * 1024 * 1024;
     static final int MAX_INBOUND_BYTES = 16 * 1024 * 1024;
     private static final Duration BACKOFF_BASE = Duration.ofSeconds(1);
     private static final Duration BACKOFF_MAX = Duration.ofSeconds(30);
@@ -193,6 +195,19 @@ public final class AgoraConnection implements AutoCloseable {
         }
     }
 
+    /**
+     * Like {@link #send}, but returns false without sending while the stream is not ready (send buffer full).
+     * For fire-and-forget messages only; barriers, watches and replies must use {@link #send}, because a fresh
+     * stream is often not ready yet.
+     */
+    // shortcut: deliveries are dropped once 4 MiB are queued towards Agora, raise if healthy bursts get dropped
+    public boolean trySend(NodeMessage message) {
+        synchronized (lock) {
+            if (out instanceof ClientCallStreamObserver<?> c && !c.isReady()) return false;
+        }
+        return send(message);
+    }
+
     /** True once the {@code BarrierAck} for the barrier sent right after {@code Hello} has arrived (R49). */
     public boolean connected() {
         synchronized (lock) {
@@ -256,7 +271,7 @@ public final class AgoraConnection implements AutoCloseable {
         }
         StreamObserver<NodeMessage> stream = null;
         try {
-            stream = AgoraGrpc.newStub(channel).connect(in);
+            stream = AgoraGrpc.newStub(channel).withOnReadyThreshold(ON_READY_THRESHOLD).connect(in);
             synchronized (lock) {
                 if (gen != generation || stopped) {
                     cancel(stream);
