@@ -138,7 +138,7 @@ public final class ProtoMapper {
         return out;
     }
 
-    private static Map<String, Value> toProtoFields(Map<String, Object> data) {
+    static Map<String, Value> toProtoFields(Map<String, Object> data) {
         Map<String, Value> out = new LinkedHashMap<>();
         for (Map.Entry<String, Object> e : data.entrySet()) {
             out.put(e.getKey(), toProtoValue(e.getValue()));
@@ -319,10 +319,6 @@ public final class ProtoMapper {
         return Sort.newBuilder().setField(toProto(s.field())).setDescending(s.descending()).build();
     }
 
-    public static SortSpec fromProto(Sort s) {
-        return new SortSpec(fromProto(s.getField()), s.getDescending());
-    }
-
     // ---------- targets and queries ----------
 
     public static de.kalypzo.agora.proto.v1.QueryTarget toProto(QueryTarget t) {
@@ -334,14 +330,6 @@ public final class ProtoMapper {
         return b.build();
     }
 
-    public static QueryTarget fromProto(de.kalypzo.agora.proto.v1.QueryTarget t) {
-        return switch (t.getTargetCase()) {
-            case PLAYERS -> new QueryTarget.Players();
-            case STORE -> new QueryTarget.StoreTarget(storeRef(t.getStore()));
-            case TARGET_NOT_SET -> throw new IllegalArgumentException("QueryTarget without target");
-        };
-    }
-
     public static de.kalypzo.agora.proto.v1.QuerySpec toProto(QuerySpec q) {
         var b = de.kalypzo.agora.proto.v1.QuerySpec.newBuilder().setLimit(q.limit()).setOffset(q.offset());
         q.where().forEach(c -> b.addWhere(toProto(c)));
@@ -349,12 +337,7 @@ public final class ProtoMapper {
         return b.build();
     }
 
-    public static QuerySpec fromProto(de.kalypzo.agora.proto.v1.QuerySpec q) {
-        return new QuerySpec(q.getWhereList().stream().map(ProtoMapper::fromProto).toList(),
-                q.getSortList().stream().map(ProtoMapper::fromProto).toList(), q.getLimit(), q.getOffset());
-    }
-
-    private static StoreRef storeRef(String qualified) {
+    static StoreRef storeRef(String qualified) {
         int i = qualified.indexOf(':');
         if (i <= 0 || i == qualified.length() - 1) {
             throw new IllegalArgumentException("Not a qualified store name: " + qualified);
@@ -417,23 +400,8 @@ public final class ProtoMapper {
         return new Row(fromProto(row.getRef()), row.getVersion(), fromProtoFields(row.getDataMap()));
     }
 
-    public static de.kalypzo.agora.proto.v1.DocSnapshot toProto(DocSnapshot s) {
-        var b = de.kalypzo.agora.proto.v1.DocSnapshot.newBuilder().setDoc(toProto(s.doc()));
-        s.rows().forEach(r -> b.addRows(toProto(r)));
-        return b.build();
-    }
-
     public static DocSnapshot fromProto(de.kalypzo.agora.proto.v1.DocSnapshot s) {
         return new DocSnapshot(fromProto(s.getDoc()), s.getRowsList().stream().map(ProtoMapper::fromProto).toList());
-    }
-
-    public static de.kalypzo.agora.proto.v1.DocChanged toProto(DocChanged c) {
-        var b = de.kalypzo.agora.proto.v1.DocChanged.newBuilder().setRef(toProto(c.ref())).setVersion(c.version())
-                .setDeleted(c.deleted()).putAllData(toProtoFields(c.data()));
-        if (c.idempotencyKey() != null) {
-            b.setIdempotencyKey(c.idempotencyKey());
-        }
-        return b.build();
     }
 
     public static DocChanged fromProto(de.kalypzo.agora.proto.v1.DocChanged c) {
@@ -474,12 +442,6 @@ public final class ProtoMapper {
     }
 
     // ---------- presence, location ----------
-
-    public static de.kalypzo.agora.proto.v1.PresenceEntry toProto(PresenceEntry e) {
-        return de.kalypzo.agora.proto.v1.PresenceEntry.newBuilder().setPlayer(e.player().toString())
-                .setName(e.name()).setServer(e.server() == null ? "" : e.server()).setProxy(e.proxy())
-                .setLocale(e.locale().toLanguageTag()).setOnlineSinceMillis(e.onlineSince().toEpochMilli()).build();
-    }
 
     public static PresenceEntry fromProto(de.kalypzo.agora.proto.v1.PresenceEntry e) {
         Locale locale = e.getLocale().isEmpty() ? DEFAULT_LOCALE : Locale.forLanguageTag(e.getLocale());
@@ -553,27 +515,6 @@ public final class ProtoMapper {
         return b.build();
     }
 
-    public static Delivery fromProto(de.kalypzo.agora.proto.v1.Delivery d) {
-        var kind = d.getKind();
-        if (kind == de.kalypzo.agora.proto.v1.DeliveryKind.DELIVERY_KIND_UNSPECIFIED
-                || kind == de.kalypzo.agora.proto.v1.DeliveryKind.UNRECOGNIZED) {
-            throw new IllegalArgumentException("Unknown delivery kind: " + kind);
-        }
-        Component content = d.getComponentJson().isEmpty() ? null : GSON.deserialize(d.getComponentJson());
-        Component subtitle = d.getSubtitleJson().isEmpty() ? null : GSON.deserialize(d.getSubtitleJson());
-        Title.Times times = d.hasTimes()
-                ? Title.Times.times(Duration.ofMillis(d.getTimes().getFadeInMillis()),
-                        Duration.ofMillis(d.getTimes().getStayMillis()), Duration.ofMillis(d.getTimes().getFadeOutMillis()))
-                : null;
-        Sound sound = null;
-        if (d.hasSound()) {
-            SoundSpec s = d.getSound();
-            Sound.Source source = Sound.Source.NAMES.value(s.getSource());
-            sound = Sound.sound(Key.key(s.getKey()), source == null ? Sound.Source.MASTER : source, s.getVolume(),
-                    s.getPitch());
-        }
-        return new Delivery(DeliveryKind.valueOf(kind.name()), content, subtitle, times, sound);
-    }
     // ---------- audit (audit_log.md §8, E28: UUIDs as 16 bytes, big endian) ----------
 
     public static ByteString toBytes(UUID uuid) {
@@ -655,18 +596,6 @@ public final class ProtoMapper {
         return b.build();
     }
 
-    public static AuditBundle fromProto(de.kalypzo.agora.proto.v1.AuditBundle bundle) {
-        List<AuditRecord> entries = new ArrayList<>(bundle.getEntriesCount());
-        for (AuditEntry e : bundle.getEntriesList()) {
-            entries.add(fromProto(e));
-        }
-        return new AuditBundle(entries, bundle.getDropped());
-    }
-
-    public static StoredAuditEntry toProto(StoredAuditRecord r) {
-        return StoredAuditEntry.newBuilder().setEntry(toProto(r.record())).setServer(r.server()).build();
-    }
-
     public static StoredAuditRecord fromProto(StoredAuditEntry e) {
         return new StoredAuditRecord(fromProto(e.getEntry()), e.getServer());
     }
@@ -696,17 +625,6 @@ public final class ProtoMapper {
             b.setViewer(vb);
         }
         return b.build();
-    }
-
-    public static TimelineSpec fromProto(TimelineRequest r) {
-        Viewer viewer = r.hasViewer()
-                ? new Viewer(r.getViewer().hasPlayer() ? fromBytes(r.getViewer().getPlayer()) : null,
-                        r.getViewer().getName(), r.getViewer().getVia())
-                : null;
-        return new TimelineSpec(fromBytes(r.getPlayer()),
-                r.getFromMillis() == 0 ? null : Instant.ofEpochMilli(r.getFromMillis()),
-                r.getToMillis() == 0 ? null : Instant.ofEpochMilli(r.getToMillis()), r.getActionsList(), r.getLimit(),
-                r.hasCursor() ? fromBytes(r.getCursor()) : null, r.hasTrace() ? fromBytes(r.getTrace()) : null, viewer);
     }
 
     /**

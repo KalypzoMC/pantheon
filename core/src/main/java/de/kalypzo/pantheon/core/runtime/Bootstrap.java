@@ -1,5 +1,6 @@
 package de.kalypzo.pantheon.core.runtime;
 
+import de.kalypzo.pantheon.agora.NodeConfig;
 import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.backend.BackendFactory;
 import de.kalypzo.pantheon.core.backend.ConnectionState;
@@ -96,7 +97,7 @@ public final class Bootstrap {
 
         Backend backend;
         try {
-            backend = BackendFactory.create(env, dataFolder);
+            backend = BackendFactory.create(env);
         } catch (IllegalStateException | IllegalArgumentException e) {
             return new BootstrapResult.ConfigError(e.getMessage()); // names the variable, never a value
         }
@@ -131,7 +132,7 @@ public final class Bootstrap {
                 writerCallbacks.shutdownNow();
                 return new BootstrapResult.ConfigError("Agora rejected node '" + nodeId
                         + "' (FATAL: UNAUTHENTICATED, PERMISSION_DENIED or replaced by another node with the same "
-                        + BackendFactory.NODE_ID + "): check " + BackendFactory.NODE_ID
+                        + NodeConfig.ENV_NODE_ID + "): check " + NodeConfig.ENV_NODE_ID
                         + " and the token in PANTHEON_AGORA_TOKEN");
             }
             if (network.isPresent()) {
@@ -191,7 +192,7 @@ public final class Bootstrap {
 
     private static String nodeId(Map<String, String> env, Backend backend) {
         if (backend instanceof InMemoryNetwork.Node n) return n.nodeId();
-        String id = env.getOrDefault(BackendFactory.NODE_ID, "").trim();
+        String id = env.getOrDefault(NodeConfig.ENV_NODE_ID, "").trim();
         return id.isEmpty() ? BackendFactory.DEFAULT_NODE_ID : id;
     }
 

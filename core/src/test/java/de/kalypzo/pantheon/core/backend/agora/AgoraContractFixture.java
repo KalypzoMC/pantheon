@@ -256,7 +256,7 @@ final class AgoraContractFixture implements ContractFixture {
 
         /** ClaimPresence; retried while the stream session is not registered yet (FAILED_PRECONDITION). */
         void join(PresenceEntry entry) {
-            de.kalypzo.agora.proto.v1.PresenceEntry proto = ProtoMapper.toProto(entry);
+            de.kalypzo.agora.proto.v1.PresenceEntry proto = ProtoMapperReverse.toProto(entry);
             await().atMost(WAIT).pollInterval(Duration.ofMillis(50)).until(() -> {
                 try {
                     boolean accepted = connection.stub().claimPresence(
@@ -319,7 +319,7 @@ final class AgoraContractFixture implements ContractFixture {
             switch (m.getPayloadCase()) {
                 case DELIVER -> {
                     Delivered d = new Delivered(UUID.fromString(m.getDeliver().getPlayer()),
-                            ProtoMapper.fromProto(m.getDeliver().getDelivery()));
+                            ProtoMapperReverse.fromProto(m.getDeliver().getDelivery()));
                     Consumer<Delivered> h = hook;
                     if (h != null) h.accept(d);
                     else delivered.add(d);
