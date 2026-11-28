@@ -222,7 +222,7 @@ public final class OutboxDrainer implements AutoCloseable {
 
     private void expire() {
         try {
-            outbox.moveExpired(MAX_AGE, dead -> writer.outboxRejected(dead.idempotencyKey()));
+            outbox.moveExpired(MAX_AGE, dead -> writer.outboxRejected(dead.idempotencyKey(), dead.docKey()));
         } catch (RuntimeException e) {
             log.log(Level.WARNING, "Could not move expired outbox entries", e);
         }
@@ -294,7 +294,8 @@ public final class OutboxDrainer implements AutoCloseable {
             if (e == null && r != null && r.applied()) {
                 done(entry);
                 removeQuietly(key);
-                writer.outboxAcked(key, r); // after remove: the writer checks hasEntries to release waiting requests
+                // after remove: the writer checks hasEntries to release waiting requests
+                writer.outboxAcked(key, entry.docKey(), r);
                 return true;
             }
             if (e == null || cause instanceof DuplicateValueException || cause instanceof IllegalArgumentException) {
@@ -307,7 +308,7 @@ public final class OutboxDrainer implements AutoCloseable {
                 };
                 log.log(Level.SEVERE, "Outbox replay of " + doc + " " + reason + " and is dropped: "
                         + SqliteOutbox.json(entry), cause);
-                writer.outboxRejected(key);
+                writer.outboxRejected(key, entry.docKey());
                 return true;
             }
             synchronized (lock) {
