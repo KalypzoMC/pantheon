@@ -55,7 +55,6 @@ import io.grpc.ServerInterceptors;
 import io.grpc.Status;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -121,14 +120,14 @@ class AgoraBackendTest {
         for (Map<String, String> env : List.of(Map.<String, String>of(), Map.of("PANTHEON_BACKEND", "agora"),
                 Map.of("PANTHEON_BACKEND", "agora", "PANTHEON_AGORA_ADDRESS", "localhost:9090",
                         "PANTHEON_NODE_ID", "lobby-01"))) {
-            assertThatThrownBy(() -> BackendFactory.create(env, Path.of(".")))
+            assertThatThrownBy(() -> BackendFactory.create(env))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("PANTHEON_")
                     .hasCauseInstanceOf(NodeConfigException.class);
         }
         try (Backend b = BackendFactory.create(Map.of("PANTHEON_BACKEND", "agora",
                 "PANTHEON_AGORA_ADDRESS", "localhost:1", "PANTHEON_NODE_ID", "lobby-01",
-                "PANTHEON_AGORA_TOKEN", "secret"), Path.of("."))) {
+                "PANTHEON_AGORA_TOKEN", "secret"))) {
             assertThat(b).isInstanceOf(AgoraBackend.class);
             assertThat(b.state()).isEqualTo(ConnectionState.DISCONNECTED); // not started yet
             assertThat(b.toString()).doesNotContain("secret");
@@ -137,7 +136,7 @@ class AgoraBackendTest {
 
     @Test
     void factoryMemoryNeedsNoEnv() {
-        try (Backend b = BackendFactory.create(Map.of("PANTHEON_BACKEND", "memory"), Path.of("."))) {
+        try (Backend b = BackendFactory.create(Map.of("PANTHEON_BACKEND", "memory"))) {
             assertThat(b).isInstanceOf(InMemoryNetwork.Node.class);
             assertThat(b.state()).isEqualTo(ConnectionState.CONNECTED);
         }
@@ -421,7 +420,7 @@ class AgoraBackendTest {
 
     private static ServiceMessage change(de.kalypzo.pantheon.core.data.wire.RowRef ref) {
         return ServiceMessage.newBuilder().setDocChanged(
-                ProtoMapper.toProto(new DocChanged(ref, 1, false, Map.of(), null))).build();
+                ProtoMapperReverse.toProto(new DocChanged(ref, 1, false, Map.of(), null))).build();
     }
 
     private static WriteRequest withdraw(UUID p) {
