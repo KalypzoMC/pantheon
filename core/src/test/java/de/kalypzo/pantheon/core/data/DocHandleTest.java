@@ -198,4 +198,18 @@ class DocHandleTest {
         assertThat(handle.version("economy")).isEqualTo(7);
         assertThat(handle.pending()).isEmpty();
     }
+
+    @Test
+    void viewIsCachedBetweenChanges() {
+        handle.replaceAll(List.of(row("economy", 5, Map.of("coins", 100L))));
+        handle.addPending(List.of(new FieldOp.Inc(COINS, 5)));
+
+        var a = handle.view("economy");
+        var b = handle.view("economy");
+        assertThat(a).isSameAs(b);
+
+        handle.addPending(List.of(new FieldOp.Inc(COINS, 7)));
+        var c = handle.view("economy");
+        assertThat(c).isNotSameAs(a).containsEntry("coins", 112L);
+    }
 }

@@ -34,6 +34,7 @@ public final class DocHandle {
     private final Object lock = new Object();
     private Map<String, State> rows = Map.of();
     private List<PendingOp> pending = List.of();
+    private Map<String, Map<String, Object>> views = Map.of(); // guarded by lock; view per namespace, rebuilt by change()
 
     public DocHandle(DocRef ref) {
         this.ref = ref;
@@ -42,7 +43,7 @@ public final class DocHandle {
     /** Last known state plus replay of the pending ops. */
     public Map<String, Object> view(String namespace) {
         synchronized (lock) {
-            return view(rows, pending, namespace);
+            return views.getOrDefault(namespace, Map.of());
         }
     }
 
@@ -219,11 +220,18 @@ public final class DocHandle {
         for (PendingOp p : nextPending) namespaces.add(p.op().field().namespace());
 
         List<RowDiff> diffs = new ArrayList<>();
+        Map<String, Map<String, Object>> nextViews = new HashMap<>();
         for (String ns : namespaces) {
-            Map<String, Object> before = view(rows, pending, ns);
+            Map<String, Object> before = views.getOrDefault(ns, Map.of());
             Map<String, Object> after = view(nextRows, nextPending, ns);
-            if (!before.equals(after)) diffs.add(new RowDiff(ns, before, after));
+            if (before.equals(after)) {
+                after = before; // keep the instance so unchanged views stay identical
+            } else {
+                diffs.add(new RowDiff(ns, before, after));
+            }
+            nextViews.put(ns, after);
         }
+        views = Map.copyOf(nextViews);
         rows = Map.copyOf(nextRows);
         pending = List.copyOf(nextPending);
         return List.copyOf(diffs);
