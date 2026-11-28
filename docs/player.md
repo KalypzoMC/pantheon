@@ -350,8 +350,10 @@ stehen 75 da. Verloren geht nichts. B zeigt höchstens für ein paar Millisekund
 | Server stürzt ab                          | Verloren sind nur Requests, die gerade unterwegs waren und noch nicht in der Outbox standen, also Millisekunden. |
 | Server wird gestoppt                      | Im `onDisable` von Pantheon: bis zu 10 s auf laufende Operationen warten, den Rest in die Outbox schreiben. |
 | Plugin wird deaktiviert                   | Seine laufenden Operationen werden abgeschlossen, danach entfernt Pantheon alle `onChange`-Abos des Plugins (nach dessen `onDisable`). |
-| Login wird nach dem Pre-Login abgebrochen | Der Node gibt den Spieler frei, Halter und Daten verschwinden. Das gilt auch, wenn 30 Sekunden kein Join kommt. |
+| Login wird nach dem Pre-Login abgebrochen | Der Node gibt den Spieler frei, Halter und Daten verschwinden. Das gilt auch, wenn 5 Minuten kein Join kommt. |
 | Agora lehnt einen einfachen Aufruf mit `UNAUTHENTICATED` ab | Das Future scheitert mit `DataUnavailableException`. |
+
+Die Wartezeit auf den Join beträgt 5 Minuten, nicht 30 Sekunden. Zwischen Pre-Login und Join liegt die Configuration-Phase mit Resource-Pack und Dialogen, die länger dauern kann; eine kürzere Frist würde einen Spieler freigeben, der noch lädt.
 
 ---
 
@@ -454,7 +456,7 @@ liegt in dessen Verantwortung: Ein `thenAccept` ohne `exceptionally` verschluckt
 - **`rank`** ist die Anzahl der Spieler mit größerem Wert + 1. Bei Gleichstand haben alle denselben Platz.
 - **`onChange`-Listener laufen auf dem Main-Thread** ([data.md §4](data.md#gecachte-stores)).
 - **Pre-Login schreibt `pantheon.name`.** Wird der Login abgebrochen (etwa weil ein anderes Plugin `PlayerLoginEvent`
-  ablehnt) oder kommt innerhalb von 30 Sekunden kein Join, gibt der Node den Spieler frei (`release`). Sonst bliebe er
+  ablehnt) oder kommt innerhalb von 5 Minuten kein Join, gibt der Node den Spieler frei (`release`). Sonst bliebe er
   für immer Halter.
 - **Die Sprache in der Presence** kommt aus dem Login und wird in v1 nicht aktualisiert.
 - **Gleichheit:** Alle `PanPlayer`-Sichten (`LocalPanPlayer`, entfernter Spieler) sind nach UUID gleich, symmetrisch
