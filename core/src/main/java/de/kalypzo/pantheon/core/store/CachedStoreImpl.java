@@ -149,7 +149,8 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
                     adopt(d.id(), s.rows().getFirst(), !initial);
                 }
                 if (page.size() < StoreRegistry.PAGE) break;
-                offset += page.size();
+                // pages overlap so a delete between two queries cannot shift a live doc past the next offset
+                offset += page.size() - StoreRegistry.PAGE_OVERLAP;
             }
             List<String> stale = new ArrayList<>();
             synchronized (lock) {
@@ -188,8 +189,10 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
     private void remove(String id, boolean fire) {
         List<RowDiff> diffs = List.of();
         synchronized (lock) {
-            DocHandle h = docs.remove(id);
-            if (h == null) return;
+            DocHandle h = docs.get(id);
+            // re-check: an event or own op may have touched it since the stale list was built
+            if (h == null || (touched != null && touched.contains(id)) || !h.pending().isEmpty()) return;
+            docs.remove(id);
             if (fire) diffs = h.replaceAll(List.of());
             registry.writer().release(new StoreDoc(ref, id));
             fire(id, diffs); // also forgets what was reported for the document
