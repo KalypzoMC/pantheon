@@ -353,7 +353,7 @@ stehen 75 da. Verloren geht nichts. B zeigt höchstens für ein paar Millisekund
 | Login wird nach dem Pre-Login abgebrochen | Der Node gibt den Spieler frei, Halter und Daten verschwinden. Das gilt auch, wenn 5 Minuten kein Join kommt. |
 | Agora lehnt einen einfachen Aufruf mit `UNAUTHENTICATED` ab | Das Future scheitert mit `DataUnavailableException`. |
 
-Die Wartezeit auf den Join beträgt 5 Minuten, nicht 30 Sekunden. Zwischen Pre-Login und Join liegt die Configuration-Phase mit Resource-Pack und Dialogen, die länger dauern kann; eine kürzere Frist würde einen Spieler freigeben, der noch lädt.
+Die Wartezeit auf den Join beträgt 5 Minuten, weil zwischen Pre-Login und Join die Configuration-Phase (Resource-Pack, Dialoge) liegt und eine kürzere Frist einen noch ladenden Spieler freigeben würde.
 
 ---
 
