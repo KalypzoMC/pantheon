@@ -115,7 +115,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>State: {@code CONNECTING} after {@link #start}, {@code CONNECTED} once Agora acknowledged the barrier the
  *       connection sends right after Hello (R49: auth passed, Hello handled; Welcome is not awaited),
  *       {@code DISCONNECTED} when the stream ends (the connection reconnects with backoff), {@code FATAL} on
- *       {@code UNAUTHENTICATED}/{@code PERMISSION_DENIED} of the stream (no reconnect; such a node is never
+ *       {@code UNAUTHENTICATED}/{@code PERMISSION_DENIED} or {@code ABORTED} "replaced" of the stream (no reconnect; such a node is never
  *       CONNECTED). A unary UNAUTHENTICATED/PERMISSION_DENIED is reported as {@link DataUnavailableException}: the
  *       stream decides about FATAL.
  *   <li>Hello/Heartbeat report the {@link NodeState} given to {@link #start} together with what this backend

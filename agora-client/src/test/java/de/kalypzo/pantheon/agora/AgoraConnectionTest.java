@@ -337,9 +337,7 @@ class AgoraConnectionTest {
         lastResponse.onError(Status.UNAVAILABLE.asRuntimeException());
         await().atMost(5, TimeUnit.SECONDS).until(() -> streams.get() >= 2 && connection.connected());
         // the server call of the old stream is closed already, so deliver its late end directly (generation 1 is stale)
-        var m = AgoraConnection.class.getDeclaredMethod("streamEnded", long.class, Status.class);
-        m.setAccessible(true);
-        m.invoke(connection, 1L, Status.ABORTED.withDescription("replaced"));
+        connection.streamEnded(1L, Status.ABORTED.withDescription("replaced"));
         assertThat(fatal).isEmpty();
         assertThat(connection.connected()).isTrue();
     }

@@ -347,7 +347,8 @@ public final class AgoraConnection implements AutoCloseable {
         }
     }
 
-    private void streamEnded(long gen, Status status) {
+    // package-private for tests
+    void streamEnded(long gen, Status status) {
         boolean fatal = status.getCode() == Status.Code.UNAUTHENTICATED
                 || status.getCode() == Status.Code.PERMISSION_DENIED
                 // Agora closes the older session when another connection registers the same node id
@@ -366,15 +367,15 @@ public final class AgoraConnection implements AutoCloseable {
             }
             openedAt = null;
             if (fatal) {
-                if (status.getCode() == Status.Code.ABORTED) {
-                    LOG.severe("Agora closed this node's stream because another connection registered node id '"
-                            + nodeId + "' (ABORTED replaced). Not reconnecting: make PANTHEON_NODE_ID unique.");
-                }
                 stopped = true;
             } else {
                 delay = backoff(attempt++, random);
                 scheduleConnect(delay.toMillis());
             }
+        }
+        if (fatal && status.getCode() == Status.Code.ABORTED) {
+            LOG.severe("Agora closed this node's stream because another connection registered node id '"
+                    + nodeId + "' (ABORTED replaced). Not reconnecting: make PANTHEON_NODE_ID unique.");
         }
         try {
             if (fatal) listener.onFatal(status);
