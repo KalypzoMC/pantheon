@@ -228,7 +228,9 @@ Regeln:
   ([player.md §5](player.md#5-drei-datenebenen)). Ein neues `begin` beendet die alte Trace, ohne etwas zu loggen.
 - **Sie endet** mit `end(...)`, spätestens beim Quit oder Serverwechsel. Einen Timeout gibt es nicht. Pantheon beendet
   die Traces eines Spielers im `PlayerQuitEvent` auf `MONITOR`. Einträge von Plugins bis `HIGHEST` tragen die Trace
-  also noch, wie bei den Spielerdaten ([player.md §7](player.md#7-lebenszyklus)).
+  also noch, wie bei den Spielerdaten ([player.md §7](player.md#7-lebenszyklus)). Beim Join auf diesen Node
+  (`PlayerJoinEvent`, `LOWEST`) beendet Pantheon eine übrig gebliebene Trace ebenfalls. Eine Trace, die vor dem Join
+  begann (etwa in `PanPlayerLoadEvent`), endet also dort.
 - **Sie gilt für alle Plugin-Einträge** über diesen Spieler auf diesem Node, egal welches Plugin sie schreibt. Darum
   muss keine API einen Trace-Parameter bekommen.
 - **Nicht für `pantheon:*`.** Chat, Commands und Session-Einträge bekommen keine Trace, sonst stünde jede Chatnachricht

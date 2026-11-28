@@ -40,7 +40,7 @@ public final class DocHandle {
         this.ref = ref;
     }
 
-    /** Last known state plus replay of the pending ops. */
+    /** Cached view: last known state with the pending ops applied. */
     public Map<String, Object> view(String namespace) {
         synchronized (lock) {
             return views.getOrDefault(namespace, Map.of());

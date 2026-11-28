@@ -111,7 +111,7 @@ public final class Bootstrap {
         ExecutorService writerCallbacks = daemonSingle("pantheon-writer");
         try {
             Files.createDirectories(dataFolder);
-            Clock clock = Clock.systemUTC(); // one clock for the outbox, the writer and the drainer
+            Clock clock = Clock.systemUTC(); // one clock for the outbox and the writer
             Outbox outbox = Outbox.open(dataFolder.resolve(OUTBOX_FILE), clock, log);
             built.add(outbox);
             DocWriter writer = new DocWriter(backend, outbox, clock, writerCallbacks, log);

@@ -231,7 +231,8 @@ repariert sich so spätestens nach 10 Sekunden.
 **Zustellung.** Auf einer bestehenden Verbindung kommen Nachrichten vollständig und in Reihenfolge an. Verloren gehen
 kann nur etwas, wenn der Stream abbricht. Dann verbindet sich der Node neu, schickt `Hello` mit seinem Zustand und
 gleicht seine Dokumente per `versions` ab (§5). Einen periodischen Abgleich, einen Puffer oder Sequenznummern gibt es
-deshalb nicht.
+deshalb nicht. Eine Zustellung (`SendDelivery`: Chat, Actionbar, Titel im Netzwerk) wird auch auf einem gesunden Stream
+verworfen, wenn mehr als 4 MiB Richtung Agora in der Warteschlange stehen.
 
 **Backpressure.** Kommt ein Node mit dem Lesen nicht hinterher und wächst seine Warteschlange im Dienst über eine
 Grenze (10.000 Nachrichten), schließt der Dienst den Stream. Der Node verbindet sich neu und gleicht ab. Das ist
@@ -772,9 +773,9 @@ Paper-Servern herunterfährt. Dafür schreibt Pantheon sie in eine lokale SQLite
 
 **Wann geschrieben wird.** Nur, was nicht sofort bestätigt wird:
 
-- Scheitert ein unbedingter Request (Agora nicht erreichbar, Deadline überschritten), sammelt Pantheon ihn und alle
-  danach gesammelten Operationen für dasselbe Dokument bis zu 30 Sekunden (höchstens 500 Operationen) im Speicher.
-  Danach gehen sie in die Outbox. Der Drainer wiederholt mit Backoff von 1 bis 30 Sekunden.
+- Scheitert ein unbedingter Request (Agora nicht erreichbar, Deadline überschritten), kommt er sofort in die Outbox.
+  Danach eintreffende Operationen für dasselbe Dokument sammelt Pantheon bis zu 30 Sekunden (höchstens 500 Operationen)
+  im Speicher, dann gehen auch sie in die Outbox. Der Drainer wiederholt mit Backoff von 1 bis 30 Sekunden.
 - Solange für ein Dokument Einträge in der Outbox stehen, kommen neue Operationen dahinter. So bleibt die Reihenfolge
   pro Dokument erhalten.
 - Beim Stoppen des Servers wartet Pantheon bis zu 10 Sekunden auf laufende Requests und schreibt den Rest in die
@@ -782,10 +783,11 @@ Paper-Servern herunterfährt. Dafür schreibt Pantheon sie in eine lokale SQLite
   läuft parallel dazu innerhalb derselben 10 Sekunden. Audit-Einträge, die dann noch im Puffer stehen, sind verloren,
   eine Outbox gibt es für sie nicht.
 
-Im Normalbetrieb kostet die Outbox also nichts. Während eines Ausfalls sammelt Pantheon Writes bis zu 30 Sekunden (oder
-500 Operationen) pro Dokument im Speicher, bevor sie in die Outbox gehen. Bei `kill -9` gehen diese Writes und die
-Requests im Flug verloren, ein normaler Shutdown verliert nichts. Bei einem Stromausfall können zusätzlich Einträge seit dem letzten
-SQLite-Checkpoint verloren gehen (WAL, `synchronous=NORMAL`).
+Im Normalbetrieb kostet die Outbox also nichts. Während eines Ausfalls sammelt Pantheon Writes, die nach dem
+gescheiterten Request eintreffen, bis zu 30 Sekunden (oder 500 Operationen) pro Dokument im Speicher, bevor sie in die
+Outbox gehen. Bei `kill -9` gehen nur diese gesammelten Writes und die Requests im Flug verloren, der gescheiterte
+Request selbst steht bereits in der Outbox. Ein normaler Shutdown verliert nichts. Bei einem Stromausfall können
+zusätzlich Einträge seit dem letzten SQLite-Checkpoint verloren gehen (WAL, `synchronous=NORMAL`).
 
 ```sql
 CREATE TABLE outbox (

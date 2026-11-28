@@ -347,7 +347,7 @@ stehen 75 da. Verloren geht nichts. B zeigt höchstens für ein paar Millisekund
 | Agora beim Login nicht erreichbar         | Login wird abgelehnt (`CommonMessage.DATA_UNAVAILABLE`). **Nie** mit leeren Daten reinlassen. |
 | Schreiben schlägt fehl                    | Neuer Versuch mit Backoff und demselben Idempotency-Key, auch nach dem Quit. Danach lokale Outbox, nachgeholt bis 20 Stunden, auch über einen Neustart hinweg. |
 | `withdraw` oder `atomic` ohne Agora       | Future scheitert sofort mit `DataUnavailableException`. Es wird nichts gekauft.              |
-| Server stürzt ab                          | `kill -9` verliert Requests im Flug und die Writes, die Pantheon bei einem Agora-Ausfall noch bis zu 30 s (max. 500 Ops) pro Dokument im Speicher sammelt. Ein normaler Shutdown verliert nichts, ein Stromausfall zusätzlich Einträge seit dem letzten SQLite-Checkpoint. |
+| Server stürzt ab                          | `kill -9` verliert Requests im Flug und die Writes, die Pantheon bei einem Agora-Ausfall nach dem gescheiterten Request noch bis zu 30 s (max. 500 Ops) pro Dokument im Speicher sammelt. Ein normaler Shutdown verliert nichts, ein Stromausfall zusätzlich Einträge seit dem letzten SQLite-Checkpoint. |
 | Server wird gestoppt                      | Im `onDisable` von Pantheon: bis zu 10 s auf laufende Operationen warten, den Rest in die Outbox schreiben. |
 | Plugin wird deaktiviert                   | Seine laufenden Operationen werden abgeschlossen, danach entfernt Pantheon alle `onChange`-Abos des Plugins (nach dessen `onDisable`). |
 | Login wird nach dem Pre-Login abgebrochen | Der Node gibt den Spieler frei, Halter und Daten verschwinden. Das gilt auch, wenn 5 Minuten kein Join kommt. |

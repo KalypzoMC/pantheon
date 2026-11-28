@@ -150,6 +150,7 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
                 }
                 if (page.size() < StoreRegistry.PAGE) break;
                 // pages overlap so a delete between two queries cannot shift a live doc past the next offset
+                // shortcut: more than PAGE_OVERLAP deletes between two page queries can still skip a live doc; switch to keyset paging (id > last) if stores see that much churn. PAGE_OVERLAP must stay < PAGE.
                 offset += page.size() - StoreRegistry.PAGE_OVERLAP;
             }
             List<String> stale = new ArrayList<>();
