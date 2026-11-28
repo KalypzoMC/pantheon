@@ -6,16 +6,11 @@ import de.kalypzo.pantheon.core.backend.PresenceEntry;
 import de.kalypzo.pantheon.data.Subscription;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Node-local copy of the network presence (player.md §3, §5). Fed by the backend snapshot and presence events.
@@ -24,22 +19,35 @@ import java.util.logging.Logger;
  */
 public final class PresenceCache {
 
-    private static final Logger LOG = Logger.getLogger(PresenceCache.class.getName());
-
-    /** Immutable view: entries plus lower-cased name index. Swapped atomically, so readers never see a mix. */
+    /** Entries plus lower-cased name index. Upsert/Removed change the maps in place; Replaced swaps in a new State. */
     private record State(Map<UUID, PresenceEntry> entries, Map<String, UUID> names) {
-        static final State EMPTY = new State(Map.of(), Map.of());
+        static State of(Collection<PresenceEntry> all) {
+            State st = new State(new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+            for (PresenceEntry p : all) st.put(p);
+            return st;
+        }
+
+        /** Entry first, then the name: a reader never finds a name without its entry. */
+        void put(PresenceEntry p) {
+            PresenceEntry old = entries.put(p.player(), p);
+            names.put(key(p.name()), p.player());
+            if (old != null && !key(old.name()).equals(key(p.name()))) names.remove(key(old.name()), p.player());
+        }
+
+        void remove(UUID player) {
+            PresenceEntry old = entries.remove(player);
+            if (old != null) names.remove(key(old.name()), player);
+        }
     }
 
-    private volatile State state = State.EMPTY;
-    private final List<Consumer<PresenceChange>> listeners = new CopyOnWriteArrayList<>();
+    private volatile State state = new State(new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
     private final Object writeLock = new Object();
 
     public PresenceCache(PresenceBackend backend) {
         Subscription sub = backend.onPresenceChanged(this::apply);
         try {
             synchronized (writeLock) {
-                state = build(backend.snapshot());
+                state = State.of(backend.snapshot());
             }
         } catch (RuntimeException | Error e) {
             sub.unsubscribe();
@@ -58,54 +66,18 @@ public final class PresenceCache {
     }
 
     public Collection<PresenceEntry> all() {
-        return state.entries().values();
+        return Collections.unmodifiableCollection(state.entries().values());
     }
 
-    public Subscription onChange(Consumer<PresenceChange> listener) {
-        listeners.add(listener);
-        return () -> listeners.remove(listener);
-    }
-
-    /**
-     * Changes are applied and announced under one lock, so listeners see them in the order they were applied, on the
-     * thread that delivers the change. Listeners must be quick; reads on the cache never block.
-     */
+    /** Writes are serialized; readers never block and may see a change half applied for a moment. */
     private void apply(PresenceChange change) {
         synchronized (writeLock) {
-            State old = state;
-            state = switch (change) {
-                case PresenceChange.Replaced r -> build(r.all());
-                case PresenceChange.Upsert u -> {
-                    Map<UUID, PresenceEntry> e = new HashMap<>(old.entries());
-                    e.put(u.e().player(), u.e());
-                    yield new State(Collections.unmodifiableMap(e), index(e.values()));
-                }
-                case PresenceChange.Removed r -> {
-                    Map<UUID, PresenceEntry> e = new HashMap<>(old.entries());
-                    e.remove(r.player());
-                    yield new State(Collections.unmodifiableMap(e), index(e.values()));
-                }
-            };
-            for (Consumer<PresenceChange> l : listeners) {
-                try {
-                    l.accept(change);
-                } catch (RuntimeException ex) {
-                    LOG.log(Level.WARNING, "Presence listener failed", ex);
-                }
+            switch (change) {
+                case PresenceChange.Replaced r -> state = State.of(r.all());
+                case PresenceChange.Upsert u -> state.put(u.e());
+                case PresenceChange.Removed r -> state.remove(r.player());
             }
         }
-    }
-
-    private static State build(Collection<PresenceEntry> all) {
-        Map<UUID, PresenceEntry> e = new HashMap<>();
-        for (PresenceEntry p : all) e.put(p.player(), p);
-        return new State(Collections.unmodifiableMap(e), index(e.values()));
-    }
-
-    private static Map<String, UUID> index(Collection<PresenceEntry> all) {
-        Map<String, UUID> n = new HashMap<>();
-        for (PresenceEntry p : all) n.put(key(p.name()), p.player());
-        return Collections.unmodifiableMap(n);
     }
 
     private static String key(String name) {
