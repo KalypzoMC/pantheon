@@ -82,7 +82,7 @@ class NetworkPanPlayerTest {
 
     private NetworkPanPlayer player(LanguageImpl language, LanguageProvider provider) {
         return new NetworkPanPlayer(id, presence, u -> Optional.ofNullable(local.get()), node, node, language,
-                provider, Runnable::run, u -> NoAudit.INSTANCE);
+                provider, u -> NoAudit.INSTANCE);
     }
 
     private void joinRemote(Locale locale) {
@@ -226,14 +226,14 @@ class NetworkPanPlayerTest {
         assertThat(a).isEqualTo(b).hasSameHashCodeAs(b);
         assertThat(java.util.Set.<de.kalypzo.pantheon.player.PanPlayer>of(a)).contains(b);
         assertThat(a).isNotEqualTo(new NetworkPanPlayer(UUID.randomUUID(), presence, u -> Optional.empty(), node,
-                node, lang, LanguageProvider.defaultLocale(), Runnable::run, u -> NoAudit.INSTANCE));
+                node, lang, LanguageProvider.defaultLocale(), u -> NoAudit.INSTANCE));
     }
 
     @Test
     void auditIsTheLogOfItsUuid() {
         List<UUID> asked = new ArrayList<>();
         NetworkPanPlayer p = new NetworkPanPlayer(id, presence, u -> Optional.empty(), node, node,
-                language("lobby", "Hallo", "Hello"), LanguageProvider.defaultLocale(), Runnable::run, u -> {
+                language("lobby", "Hallo", "Hello"), LanguageProvider.defaultLocale(), u -> {
                     asked.add(u);
                     return NoAudit.INSTANCE;
                 });
@@ -243,7 +243,7 @@ class NetworkPanPlayerTest {
 
     private NetworkPanPlayer playerOn(String nodeId) {
         return new NetworkPanPlayer(id, presence, u -> Optional.ofNullable(local.get()), node, node,
-                language("lobby", "x", "y"), LanguageProvider.defaultLocale(), Runnable::run, null, nodeId,
+                language("lobby", "x", "y"), LanguageProvider.defaultLocale(), null, nodeId,
                 u -> NoAudit.INSTANCE);
     }
 

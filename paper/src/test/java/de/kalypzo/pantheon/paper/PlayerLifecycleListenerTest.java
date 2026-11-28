@@ -93,7 +93,7 @@ class PlayerLifecycleListenerTest {
         LocalPanPlayer local = runtime().localPlayers().get(player.getUniqueId()).orElseThrow();
         assertThat(local.bukkit()).isSameAs(player);
         assertThat(local.data().get(PlayerFields.NAME)).isEqualTo("Notch");
-        assertThat(runtime().panPlayers().local(player)).isSameAs(local);
+        assertThat(runtime().local(player)).isSameAs(local);
         assertThat(loads).singleElement().satisfies(e -> {
             assertThat(e.uniqueId()).isEqualTo(player.getUniqueId());
             assertThat(e.data().get(PlayerFields.NAME)).isEqualTo("Notch");
@@ -101,6 +101,15 @@ class PlayerLifecycleListenerTest {
         // R12: memory mode reports the player at this node
         assertThat(network().node("reader").snapshot()).extracting(PresenceEntry::player, PresenceEntry::server)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(player.getUniqueId(), "lobby-1"));
+    }
+
+    @Test
+    void joinEndsStaleTraces() {
+        PlayerMock player = new PlayerMock(server, "Notch");
+        runtime().traces().begin(player.getUniqueId()); // left over from an earlier session of this uuid
+        server.addPlayer(player);
+
+        assertThat(runtime().traces().active(player.getUniqueId())).isEmpty();
     }
 
     @Test
