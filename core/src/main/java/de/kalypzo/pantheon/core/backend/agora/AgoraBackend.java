@@ -171,7 +171,7 @@ public final class AgoraBackend implements Backend {
             t.setDaemon(true);
             return t;
         });
-        this.connection = new AgoraConnection(config, NodeKind.PAPER, new StateSupplier(), new Listener());
+        this.connection = new AgoraConnection(config, new StateSupplier(), new Listener());
     }
 
     public String nodeId() {

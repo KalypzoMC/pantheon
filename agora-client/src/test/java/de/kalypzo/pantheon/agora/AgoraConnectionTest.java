@@ -168,7 +168,7 @@ class AgoraConnectionTest {
     }
 
     private AgoraConnection conn(Duration deadline, Duration heartbeat) {
-        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, scheduler, deadline, heartbeat,
+        connection = new AgoraConnection(config, state, listener, scheduler, deadline, heartbeat,
                 channel, Clock.systemUTC(), RandomGenerator.getDefault());
         return connection;
     }
@@ -196,7 +196,7 @@ class AgoraConnectionTest {
 
     @Test
     void trySendReturnsFalseWhenStreamNotReady() {
-        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, scheduler, Duration.ofSeconds(5),
+        connection = new AgoraConnection(config, state, listener, scheduler, Duration.ofSeconds(5),
                 Duration.ofSeconds(10), notReadyChannel(), Clock.systemUTC(), RandomGenerator.getDefault());
         connection.start();
         await().until(() -> connection.connected());
@@ -210,7 +210,7 @@ class AgoraConnectionTest {
 
     @Test
     void connectsWhileStreamNotYetReady() {
-        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, scheduler, Duration.ofSeconds(5),
+        connection = new AgoraConnection(config, state, listener, scheduler, Duration.ofSeconds(5),
                 Duration.ofSeconds(10), notReadyChannel(), Clock.systemUTC(), RandomGenerator.getDefault());
         connection.start();
         await().until(() -> connection.connected());
@@ -377,7 +377,7 @@ class AgoraConnectionTest {
         var recorder = new RecordingScheduler();
         var clock = new MutableClock();
         connectFailure = Status.UNAVAILABLE;
-        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, recorder, Duration.ofSeconds(5),
+        connection = new AgoraConnection(config, state, listener, recorder, Duration.ofSeconds(5),
                 Duration.ofSeconds(10), channel, clock, new FixedRandom(0.5));
         connection.start();
         recorder.runNext();                     // first connect attempt -> fails -> schedules 1 s
@@ -428,7 +428,7 @@ class AgoraConnectionTest {
     @Test
     void queuedReconnectAfterCloseDoesNothing() {
         var recorder = new RecordingScheduler();
-        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, recorder, Duration.ofSeconds(5),
+        connection = new AgoraConnection(config, state, listener, recorder, Duration.ofSeconds(5),
                 Duration.ofSeconds(10), channel, Clock.systemUTC(), new FixedRandom(0.5));
         connection.start();
         recorder.runNext();                 // connects
@@ -446,7 +446,7 @@ class AgoraConnectionTest {
             public Hello hello() { throw new IllegalStateException("boom"); }
             public Heartbeat heartbeat() { return Heartbeat.getDefaultInstance(); }
         };
-        connection = new AgoraConnection(config, NodeKind.PAPER, broken, listener, recorder, Duration.ofSeconds(5),
+        connection = new AgoraConnection(config, broken, listener, recorder, Duration.ofSeconds(5),
                 Duration.ofSeconds(10), channel, Clock.systemUTC(), new FixedRandom(0.5));
         connection.start();
         recorder.runNext();
@@ -458,7 +458,7 @@ class AgoraConnectionTest {
     @Test
     void startIsIdempotent() {
         var recorder = new RecordingScheduler();
-        connection = new AgoraConnection(config, NodeKind.PAPER, state, listener, recorder, Duration.ofSeconds(5),
+        connection = new AgoraConnection(config, state, listener, recorder, Duration.ofSeconds(5),
                 Duration.ofSeconds(10), channel, Clock.systemUTC(), new FixedRandom(0.5));
         connection.start();
         connection.start();

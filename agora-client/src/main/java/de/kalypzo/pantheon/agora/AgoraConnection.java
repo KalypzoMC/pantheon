@@ -2,7 +2,6 @@ package de.kalypzo.pantheon.agora;
 
 import de.kalypzo.agora.proto.v1.AgoraGrpc;
 import de.kalypzo.agora.proto.v1.Barrier;
-import de.kalypzo.agora.proto.v1.NodeKind;
 import de.kalypzo.agora.proto.v1.NodeMessage;
 import de.kalypzo.agora.proto.v1.ServiceMessage;
 import io.grpc.CallOptions;
@@ -55,7 +54,6 @@ public final class AgoraConnection implements AutoCloseable {
     private static final Metadata.Key<String> NODE_KEY = Metadata.Key.of("x-agora-node", Metadata.ASCII_STRING_MARSHALLER);
     private static final Metadata.Key<String> AUTH_KEY = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
 
-    private final NodeKind kind;
     private final String nodeId;
     private final NodeStateSupplier state;
     private final ConnectionListener listener;
@@ -81,14 +79,8 @@ public final class AgoraConnection implements AutoCloseable {
     private ScheduledFuture<?> heartbeatTask;          // guarded by lock
     private ScheduledFuture<?> reconnectTask;          // guarded by lock
 
-    public AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener,
-                           ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat) {
-        this(config, kind, state, listener, scheduler, deadline, heartbeat, buildChannel(config),
-                Clock.systemUTC(), RandomGenerator.getDefault(), false);
-    }
-
-    public AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener) {
-        this(config, kind, state, listener, Executors.newSingleThreadScheduledExecutor(r -> {
+    public AgoraConnection(NodeConfig config, NodeStateSupplier state, ConnectionListener listener) {
+        this(config, state, listener, Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "agora-connection");
             t.setDaemon(true);
             return t;
@@ -97,16 +89,15 @@ public final class AgoraConnection implements AutoCloseable {
     }
 
     /** Test hook (R24): own channel, clock and randomness. */
-    AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener,
+    AgoraConnection(NodeConfig config, NodeStateSupplier state, ConnectionListener listener,
                     ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat,
                     ManagedChannel channel, Clock clock, RandomGenerator random) {
-        this(config, kind, state, listener, scheduler, deadline, heartbeat, channel, clock, random, false);
+        this(config, state, listener, scheduler, deadline, heartbeat, channel, clock, random, false);
     }
 
-    private AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener,
+    private AgoraConnection(NodeConfig config, NodeStateSupplier state, ConnectionListener listener,
                             ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat,
                             ManagedChannel channel, Clock clock, RandomGenerator random, boolean ownsScheduler) {
-        this.kind = kind;
         this.nodeId = config.nodeId();
         this.state = state;
         this.listener = listener;
@@ -122,6 +113,7 @@ public final class AgoraConnection implements AutoCloseable {
 
     private static ManagedChannel buildChannel(NodeConfig config) {
         return NettyChannelBuilder.forTarget(config.address())
+                // shortcut: plaintext, the token is readable on the wire; Agora must only be reachable on a private network. Add TLS before nodes talk over shared networks.
                 .usePlaintext()
                 .keepAliveTime(KEEPALIVE.toSeconds(), TimeUnit.SECONDS)
                 .keepAliveWithoutCalls(true)

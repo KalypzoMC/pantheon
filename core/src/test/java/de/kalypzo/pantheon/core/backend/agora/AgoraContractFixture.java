@@ -246,7 +246,7 @@ final class AgoraContractFixture implements ContractFixture {
 
         Proxy(NodeConfig config) {
             this.id = config.nodeId();
-            this.connection = new AgoraConnection(config, NodeKind.VELOCITY, this, this);
+            this.connection = new AgoraConnection(config, this, this);
         }
 
         void start() {

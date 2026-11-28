@@ -17,7 +17,6 @@ import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.kalypzo.agora.proto.v1.ClaimPresenceRequest;
 import de.kalypzo.agora.proto.v1.ClaimPresenceResponse;
 import de.kalypzo.agora.proto.v1.ConnectStatus;
-import de.kalypzo.agora.proto.v1.NodeKind;
 import de.kalypzo.agora.proto.v1.NodeMessage;
 import de.kalypzo.agora.proto.v1.ServiceMessage;
 import de.kalypzo.agora.proto.v1.Welcome;
@@ -99,7 +98,7 @@ public final class PantheonVelocityPlugin {
         ProxyKickHandler kicks = new ProxyKickHandler(players, link);
         ProxyConnectHandler connects = new ProxyConnectHandler(players, link);
         reporter = new ProxyPresenceReporter(config.nodeId(), players, link, Clock.systemUTC());
-        connection = new AgoraConnection(config, NodeKind.VELOCITY, reporter.state(), new ConnectionListener() {
+        connection = new AgoraConnection(config, reporter.state(), new ConnectionListener() {
             @Override
             public void onWelcome(Welcome welcome) {
                 // the proxy is the source of presence and ignores the snapshot
