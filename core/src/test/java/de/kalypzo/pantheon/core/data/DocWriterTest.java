@@ -216,11 +216,40 @@ class DocWriterTest {
 
         OutboxEntry entry = outbox.entries.getFirst();
         outbox.remove(entry.idempotencyKey());
-        writer.outboxAcked(entry.idempotencyKey(), new ApplyResult(true, List.of()));
+        writer.outboxAcked(entry.idempotencyKey(), entry.docKey(), new ApplyResult(true, List.of()));
 
         assertThat(backend.calls).hasSize(2);
         backend.ack(1);
         assertThat(get(result).applied()).isTrue();
+    }
+
+    @Test
+    void rejectedPreRestartEntryReleasesWaitingConditional() {
+        String old = preRestartEntry(alice);
+        CompletableFuture<ApplyResult> result =
+                writer.writeConditional(alice, List.of(new FieldOp.Withdraw(COINS, 1)), List.of());
+        assertThat(backend.calls).isEmpty();                        // waits for the outbox
+
+        outbox.remove(old);                                         // what the drainer does on a rejection
+        writer.outboxRejected(old, Outbox.docKey(alice));
+
+        await().atMost(Duration.ofSeconds(1)).until(() -> backend.calls.size() == 1); // not after OUTBOX_WAIT
+        assertThat(backend.calls.getFirst().request().ops()).containsExactly(new FieldOp.Withdraw(COINS, 1));
+        assertThat(result).isNotDone();
+    }
+
+    @Test
+    void ackedPreRestartEntryReleasesLingeringBatch() {
+        String old = preRestartEntry(alice);
+        writer.write(alice, List.of(inc(COINS, 1)));                // lingers (OUTBOX_LINGER) behind the old entry
+        assertThat(backend.calls).isEmpty();
+
+        outbox.remove(old);
+        writer.outboxAcked(old, Outbox.docKey(alice), new ApplyResult(true, List.of())); // no rows of alice
+
+        await().atMost(Duration.ofSeconds(1)).until(() -> backend.calls.size() == 1); // not after the linger
+        assertThat(backend.calls.getFirst().request().ops()).containsExactly(inc(COINS, 1));
+        assertThat(outbox.entries).isEmpty();
     }
 
     @Test
@@ -238,7 +267,7 @@ class DocWriterTest {
         assertThat(entry.request()).isEqualTo(sent);
         assertThat(handle.view("economy")).containsEntry("coins", 105L);   // stays visible until the drainer acks
 
-        writer.outboxAcked(sent.idempotencyKey(), new ApplyResult(true, List.of(
+        writer.outboxAcked(sent.idempotencyKey(), entry.docKey(), new ApplyResult(true, List.of(
                 new Row(new de.kalypzo.pantheon.core.data.wire.PlayerRow(
                         ((PlayerDoc) alice).player(), "economy"), 3, Map.of("coins", 105L)))));
         assertThat(handle.pending()).isEmpty();
@@ -263,7 +292,7 @@ class DocWriterTest {
 
         for (OutboxEntry e : List.copyOf(outbox.entries)) {
             outbox.remove(e.idempotencyKey());
-            writer.outboxAcked(e.idempotencyKey(), new ApplyResult(true, List.of()));
+            writer.outboxAcked(e.idempotencyKey(), e.docKey(), new ApplyResult(true, List.of()));
         }
         writer.write(alice, List.of(inc(KILLS, 1)));
         assertThat(backend.calls).hasSize(2);
@@ -328,7 +357,7 @@ class DocWriterTest {
 
         for (OutboxEntry e : List.copyOf(outbox.entries)) {
             outbox.remove(e.idempotencyKey());
-            writer.outboxAcked(e.idempotencyKey(), new ApplyResult(true, List.of()));
+            writer.outboxAcked(e.idempotencyKey(), e.docKey(), new ApplyResult(true, List.of()));
         }
         assertThat(backend.calls).hasSize(2);
         assertThat(backend.calls.get(1).request().ops()).containsExactly(new FieldOp.Withdraw(COINS, 1));
@@ -594,6 +623,13 @@ class DocWriterTest {
     private <T> CompletableFuture<T> forwarded(CompletableFuture<T> future, int transferIndex) {
         backend.forwardTransfer(transferIndex);
         return future;
+    }
+
+    /** An outbox entry written before a restart: this writer never issued its key. */
+    private String preRestartEntry(DocRef doc) {
+        String key = UUID.randomUUID().toString();
+        outbox.append(Outbox.docKey(doc), new WriteRequest(key, doc, List.of(inc(KILLS, 1)), List.of(), Instant.now()));
+        return key;
     }
 
     private static <T> T get(CompletableFuture<T> future) throws Exception {

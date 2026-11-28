@@ -23,6 +23,7 @@ import de.kalypzo.pantheon.core.data.wire.CreateResult;
 import de.kalypzo.pantheon.core.data.wire.DocChanged;
 import de.kalypzo.pantheon.core.data.wire.DocSnapshot;
 import de.kalypzo.pantheon.core.data.wire.FieldCondition;
+import de.kalypzo.pantheon.core.data.wire.Predicate;
 import de.kalypzo.pantheon.core.data.wire.QuerySpec;
 import de.kalypzo.pantheon.core.data.wire.RowRef;
 import de.kalypzo.pantheon.core.data.wire.TransferResult;
@@ -318,6 +319,30 @@ class OutboxDrainerTest {
         assertThat(handle.pending()).isEmpty();
         assertThat(handle.view("lobby")).doesNotContainEntry("tag", "x");
         assertThat(logs).anyMatch(r -> r.getLevel() == Level.SEVERE);
+    }
+
+    @Test
+    void rejectedPreRestartEntryReleasesWaitingConditional() {
+        StoreRef clans = new StoreRef("lobby", "clans");
+        node.declareIndex(new IndexDeclaration(new QueryTarget.StoreTarget(clans), CLAN_TAG, true)).join();
+        StoreDoc red = new StoreDoc(clans, "red");
+        StoreDoc blue = new StoreDoc(clans, "blue");
+        node.create(UuidV7.next(clock).toString(), red, Map.of()).join();
+        node.create(UuidV7.next(clock).toString(), blue, Map.of()).join();
+        node.apply(new WriteRequest(UuidV7.next(clock).toString(), red, List.of(new FieldOp.Set(CLAN_TAG, "x")),
+                List.of(), clock.instant())).join();
+        outbox.append(Outbox.docKey(blue), new WriteRequest(UuidV7.next(clock).toString(), blue,
+                List.of(new FieldOp.Set(CLAN_TAG, "x")), List.of(), clock.instant())); // before a restart
+        FieldCondition untagged = new FieldCondition(CLAN_TAG, new Predicate.Not(new Predicate.Exists()));
+        CompletableFuture<ApplyResult> conditional =
+                writer.writeConditional(blue, List.of(new FieldOp.Set(CLAN_TAG, "y")), List.of(untagged));
+        assertThat(conditional).isNotDone(); // waits for the outbox
+
+        drainer.drain();
+        scheduler.runDue(); // the replay violates the unique index and is rejected
+
+        assertThat(outbox.pendingByDoc()).isEmpty();
+        assertThat(conditional).isCompleted(); // sent now, not failed after OUTBOX_WAIT
     }
 
     /** Delegates to the node; fails the next {@code failNext} applies with {@link DataUnavailableException}. */

@@ -85,6 +85,7 @@ public final class DocWriter {
     private final Object lock = new Object();
     private final Map<DocRef, DocState> docs = new HashMap<>();              // guarded by lock
     private final Map<String, DocState> byOutboxKey = new HashMap<>();       // guarded by lock
+    private final Map<String, DocState> byDocKey = new HashMap<>();          // same states as docs; guarded by lock
     private final List<CompletableFuture<Void>> idleWaiters = new ArrayList<>(); // guarded by lock
     private boolean flushed;                                                 // guarded by lock
     private final List<BiConsumer<DocRef, List<RowDiff>>> listeners = new CopyOnWriteArrayList<>();
@@ -203,8 +204,11 @@ public final class DocWriter {
         return result;
     }
 
-    /** The drainer (P-14) replayed an outbox entry: its ops leave {@code pending}, the rows are adopted. */
-    public void outboxAcked(String idempotencyKey, ApplyResult result) {
+    /**
+     * The drainer (P-14) replayed an outbox entry of {@code docKey}: its ops leave {@code pending}, the rows are
+     * adopted. The entry must already have left the outbox.
+     */
+    public void outboxAcked(String idempotencyKey, String docKey, ApplyResult result) {
         List<Runnable> after = new ArrayList<>();
         synchronized (lock) {
             DocState s = byOutboxKey.remove(idempotencyKey);
@@ -216,10 +220,9 @@ public final class DocWriter {
             } else { // an entry from before a restart: update whoever holds the rows
                 for (Map.Entry<DocRef, List<Row>> e : rowsByDoc(result.rows()).entrySet()) {
                     DocState other = docs.get(e.getKey());
-                    if (other == null) continue;
-                    dispatch(other.ref, other.handle.acked(idempotencyKey, e.getValue()), after);
-                    pump(other, after);
+                    if (other != null) dispatch(other.ref, other.handle.acked(idempotencyKey, e.getValue()), after);
                 }
+                pumpWaiting(docKey, after);
             }
         }
         run(after);
@@ -228,19 +231,29 @@ public final class DocWriter {
     /**
      * The drainer (P-14) gave up on an outbox entry (unique violation E27, invalid request, {@code applied == false},
      * or older than 20 h and moved to {@code outbox_dead}): its ops are dropped and the local value reverts. The entry
-     * must already have left the outbox. An entry from before a restart has no local ops; nothing happens then.
+     * must already have left the outbox. An entry from before a restart has no local ops; requests of {@code docKey}
+     * waiting for the outbox may go on then.
      */
-    public void outboxRejected(String idempotencyKey) {
+    public void outboxRejected(String idempotencyKey, String docKey) {
         List<Runnable> after = new ArrayList<>();
         synchronized (lock) {
             DocState s = byOutboxKey.remove(idempotencyKey);
-            if (s == null) return;
-            s.outboxKeys.remove(idempotencyKey);
-            dispatch(s.ref, s.handle.rejected(idempotencyKey), after);
-            pump(s, after);
-            dropIfUnused(s);
+            if (s != null) {
+                s.outboxKeys.remove(idempotencyKey);
+                dispatch(s.ref, s.handle.rejected(idempotencyKey), after);
+                pump(s, after);
+                dropIfUnused(s);
+            } else {
+                pumpWaiting(docKey, after);
+            }
         }
         run(after);
+    }
+
+    /** An entry unknown to this writer left the outbox: the document's waiting or lingering head may go on now. */
+    private void pumpWaiting(String docKey, List<Runnable> after) {
+        DocState s = byDocKey.get(docKey);
+        if (s != null) pump(s, after);
     }
 
     /**
@@ -629,11 +642,17 @@ public final class DocWriter {
     // ---------- state ----------
 
     private DocState state(DocRef ref) {
-        return docs.computeIfAbsent(ref, DocState::new);
+        return docs.computeIfAbsent(ref, r -> {
+            DocState s = new DocState(r);
+            byDocKey.put(Outbox.docKey(r), s);
+            return s;
+        });
     }
 
     private void dropIfUnused(DocState s) {
-        if (s.refs == 0 && s.idle() && s.outboxKeys.isEmpty()) docs.remove(s.ref, s);
+        if (s.refs == 0 && s.idle() && s.outboxKeys.isEmpty() && docs.remove(s.ref, s)) {
+            byDocKey.remove(Outbox.docKey(s.ref), s);
+        }
     }
 
     private boolean allIdle() {
