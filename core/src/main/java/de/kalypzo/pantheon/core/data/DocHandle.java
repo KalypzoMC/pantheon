@@ -222,7 +222,7 @@ public final class DocHandle {
         return change(nextRows, nextPending, null);
     }
 
-    /** As above; with {@code nextViews} given (all namespaces), the views are taken as they are, not replayed. */
+    /** As above; with {@code precomputed} given (all namespaces), the views are taken as they are, not replayed. */
     private List<RowDiff> change(Map<String, State> nextRows, List<PendingOp> nextPending,
                                  Map<String, Map<String, Object>> precomputed) {
         Set<String> namespaces = new LinkedHashSet<>(rows.keySet());

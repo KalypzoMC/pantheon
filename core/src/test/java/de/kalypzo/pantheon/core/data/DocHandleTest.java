@@ -42,6 +42,16 @@ class DocHandleTest {
     }
 
     @Test
+    void addPendingIsAtomicAndInOrder() {
+        handle.replaceAll(List.of(row("economy", 5, Map.of("coins", Long.MAX_VALUE - 10))));
+        // each op fits alone, the sum overflows
+        assertThatThrownBy(() -> handle.addPending(List.of(new FieldOp.Inc(COINS, 6), new FieldOp.Inc(COINS, 6))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(handle.view("economy").get("coins")).isEqualTo(Long.MAX_VALUE - 10);
+        assertThat(handle.pending()).isEmpty();
+    }
+
+    @Test
     void pendingOpsAreVisibleImmediately() {
         handle.replaceAll(List.of(row("economy", 5, Map.of("coins", 100L))));
         List<RowDiff> diffs = handle.addPending(List.of(new FieldOp.Inc(COINS, 5)));
