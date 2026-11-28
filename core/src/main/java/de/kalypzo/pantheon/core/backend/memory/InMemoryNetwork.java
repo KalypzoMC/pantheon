@@ -6,6 +6,7 @@ import de.kalypzo.pantheon.core.audit.StoredAuditRecord;
 import de.kalypzo.pantheon.core.audit.TimelineResult;
 import de.kalypzo.pantheon.core.audit.TimelineSpec;
 import de.kalypzo.pantheon.core.audit.Viewer;
+import de.kalypzo.pantheon.core.backend.ArrivalHandler;
 import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.backend.ConnectionState;
 import de.kalypzo.pantheon.core.backend.Delivered;
@@ -14,6 +15,7 @@ import de.kalypzo.pantheon.core.backend.LocationResolver;
 import de.kalypzo.pantheon.core.backend.NodeState;
 import de.kalypzo.pantheon.core.backend.PresenceChange;
 import de.kalypzo.pantheon.core.backend.PresenceEntry;
+import de.kalypzo.pantheon.core.backend.ProxyConnector;
 import de.kalypzo.pantheon.core.data.UuidV7;
 import de.kalypzo.pantheon.core.data.semantics.OpSemantics;
 import de.kalypzo.pantheon.core.data.wire.ApplyResult;
@@ -43,6 +45,7 @@ import de.kalypzo.pantheon.data.DuplicateValueException;
 import de.kalypzo.pantheon.data.Subscription;
 import de.kalypzo.pantheon.player.ExpectedOnlinePlayerException;
 import de.kalypzo.pantheon.world.NetworkLocation;
+import de.kalypzo.pantheon.world.TeleportResult;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -145,6 +148,7 @@ public final class InMemoryNetwork implements AutoCloseable {
     };
 
     private final Clock clock;
+    private final MemoryTeleports teleports;
     private final AtomicLong sequence = new AtomicLong();
     private final Object lock = new Object();
     /** Own generator: an injected clock must not move the JVM-wide one (cross-note A-18). */
@@ -172,7 +176,12 @@ public final class InMemoryNetwork implements AutoCloseable {
     }
 
     public InMemoryNetwork(Clock clock) {
+        this(clock, TeleportTimeouts.DEFAULT);
+    }
+
+    public InMemoryNetwork(Clock clock, TeleportTimeouts teleport) {
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.teleports = new MemoryTeleports(this, Objects.requireNonNull(teleport, "teleport"));
     }
 
     /** One node {@code local} of a new network. */
@@ -254,13 +263,15 @@ public final class InMemoryNetwork implements AutoCloseable {
      * messages are lost, it is no holder any more and misses every event, while the other nodes go on.
      */
     public void outage(String nodeId) {
+        Node n;
         synchronized (lock) {
-            Node n = nodes.get(Objects.requireNonNull(nodeId, "nodeId"));
+            n = nodes.get(Objects.requireNonNull(nodeId, "nodeId"));
             if (n == null || n.partitioned) return;
             n.partitioned = true;
             unregister(n.id);
             n.setState(ConnectionState.DISCONNECTED);
         }
+        teleports.nodeGone(n); // outside the lock: the automaton takes it under its slot locks
     }
 
     /** The node of {@link #outage(String)} reconnects: it re-registers its {@link NodeState} and gets the presence. */
@@ -306,12 +317,37 @@ public final class InMemoryNetwork implements AutoCloseable {
     }
 
     public void leave(UUID player) {
+        PresenceEntry removed;
         synchronized (lock) {
-            PresenceEntry removed = presence.remove(player);
+            removed = presence.remove(player);
             if (removed != null) {
                 firePresence(new PresenceChange.Removed(player));
                 auditQuit(removed);
             }
+        }
+        if (removed != null) teleports.removed(player); // outside the lock, like outage(nodeId)
+    }
+
+    /**
+     * The proxy step of a teleport: connects the player to the target server. {@code null} (the default) means there
+     * is no proxy, so a teleport ends with {@code SERVER_UNAVAILABLE}.
+     */
+    public void proxyConnects(@Nullable ProxyConnector connector) {
+        teleports.proxy(connector);
+    }
+
+    /** Whether the player is on a server, for the teleport automaton. */
+    boolean onServer(UUID player) {
+        synchronized (lock) {
+            PresenceEntry e = presence.get(player);
+            return e != null && e.server() != null && !e.server().isEmpty();
+        }
+    }
+
+    /** The node with this id, without creating it. */
+    @Nullable Node existingNode(String nodeId) {
+        synchronized (lock) {
+            return nodes.get(nodeId);
         }
     }
 
@@ -1110,6 +1146,7 @@ public final class InMemoryNetwork implements AutoCloseable {
         private final List<Consumer<ConnectionState>> stateListeners = new CopyOnWriteArrayList<>();
         private volatile @Nullable NodeState nodeState;
         private volatile @Nullable LocationResolver resolver;
+        private volatile @Nullable ArrivalHandler arrivals;
         private volatile ConnectionState state;
         private boolean closed; // guarded by lock
         private boolean partitioned; // guarded by lock; outage(nodeId)
@@ -1164,6 +1201,7 @@ public final class InMemoryNetwork implements AutoCloseable {
                 setState(ConnectionState.DISCONNECTED);
             }
             events.shutdown();
+            teleports.nodeGone(this); // AR-10, outside the lock
         }
 
         // ----- DataBackend -----
@@ -1311,6 +1349,38 @@ public final class InMemoryNetwork implements AutoCloseable {
         @Override
         public void answerLocations(LocationResolver resolver) {
             this.resolver = Objects.requireNonNull(resolver, "resolver");
+        }
+
+        @Override
+        public CompletableFuture<TeleportResult> teleport(UUID player, String server,
+                                                          @Nullable NetworkLocation location) {
+            Objects.requireNonNull(player, "player");
+            Objects.requireNonNull(server, "server");
+            synchronized (lock) {
+                if (offline()) return CompletableFuture.completedFuture(TeleportResult.NETWORK_UNAVAILABLE);
+            }
+            return teleports.teleport(player, server, location); // outside the lock (AR-13)
+        }
+
+        @Override
+        public void answerArrivals(ArrivalHandler handler) {
+            this.arrivals = Objects.requireNonNull(handler, "handler");
+        }
+
+        @Override
+        public void reportArrival(String requestId, boolean arrived) {
+            Objects.requireNonNull(requestId, "requestId");
+            synchronized (lock) {
+                if (offline()) return; // lost, like a stream message
+            }
+            teleports.reportArrival(this, requestId, arrived);
+        }
+
+        /** The arrival handler while this node is connected, else {@code null} (no target session). */
+        @Nullable ArrivalHandler openHandler() {
+            synchronized (lock) {
+                return offline() ? null : arrivals;
+            }
         }
 
         // ----- MessageBackend -----
