@@ -72,6 +72,13 @@ class HiddenCommandsTest {
     }
 
     @Test
+    void unregisterIsHiddenByDefault() {
+        HiddenCommands hidden = new HiddenCommands(label -> Optional.empty());
+        assertThat(hidden.isHidden("unregister")).isTrue();
+        assertThat(hidden.isHidden("unreg")).isTrue();
+    }
+
+    @Test
     void otherCommandsNotHidden() {
         HiddenCommands hidden = new HiddenCommands(resolver(KNOWN));
         assertThat(hidden.isHidden("ban")).isFalse();

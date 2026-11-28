@@ -48,6 +48,14 @@ class CommandAuditTest {
     }
 
     @Test
+    void unknownCommandLogsOnlyLabel() {
+        AuditRecord r = audit("/lgoin hunter2", false).orElseThrow();
+        assertThat(r.with()).containsEntry("line", "lgoin").containsEntry("unknown", true);
+        assertThat(r.toString()).doesNotContain("hunter2");
+        assertThat(r.with().values()).noneMatch(v -> String.valueOf(v).contains("hunter2"));
+    }
+
+    @Test
     void cancelledMarked() {
         assertThat(audit("/w Bob", true).orElseThrow().with()).containsEntry("cancelled", true);
         assertThat(audit("/w Bob", false).orElseThrow().with()).containsEntry("cancelled", false);

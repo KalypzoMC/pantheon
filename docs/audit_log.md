@@ -305,14 +305,14 @@ pantheon.audit().hideCommand("authme:login");
 - **Verglichen wird der aufgelöste Command**, nicht das getippte Label. `/tell`, `/w`, `/m` und `/essentials:msg` sind
   damit auf einmal versteckt. Aufgelöst wird beim Event, die Reihenfolge, in der Plugins ihre Commands registrieren,
   spielt also keine Rolle.
-- **Defaults:** Pantheon versteckt von sich aus `login`, `l`, `register`, `reg`, `changepassword` und
-  `changepass`, egal aus welchem Plugin. Ein Passwort soll nie im Log stehen, auch wenn jemand vergessen hat, den
+- **Defaults:** Pantheon versteckt von sich aus `login`, `l`, `register`, `reg`, `changepassword`,
+  `changepass`, `unregister` und `unreg`, egal aus welchem Plugin. Ein Passwort soll nie im Log stehen, auch wenn jemand vergessen hat, den
   Command zu verstecken.
 - **Genaue Regel.** Ein Command ist versteckt, wenn der aufgelöste Command eine versteckte Identität hat, oder wenn das
   getippte Label ohne Namespace, der Name oder einer der Aliase des aufgelösten Commands in den Defaults steht.
   Groß- und Kleinschreibung spielt keine Rolle. Ein unbekanntes Label aus den Defaults ist ebenfalls versteckt, auch
   wenn es keinen Command dazu gibt. `/LOGIN`, `/authme:l` und `/register` eines unbekannten Plugins stehen also nie im
-  Log.
+  Log. Bei unbekannten Commands steht nur das Label im Log, nie die Argumente.
 - **Wie das Label gelesen wird.** Alle führenden Slashes und Leerzeichen werden entfernt, der Namespace wird am
   **letzten** `:` abgetrennt (`a:b:login` ergibt `login`), und verglichen wird mit `Locale.ROOT`. Bei
   `/LOGIN` mit türkischen Systemeinstellungen würde ein `I` sonst nicht zu `i`.
