@@ -4,7 +4,6 @@ paper-api = "26.3.build.258-stable"
 paper-api-mockbukkit = "26.3.build.200-stable"
 velocity-api = "4.3.1"
 run-paper = "3.0.2"
-shadow = "9.6.1"
 
 # Agora (KalypzoSolutions/agora); a Pantheon release needs a released (non-SNAPSHOT) Agora
 agora = "0.2.0"
@@ -67,5 +66,4 @@ hikaricp = { module = "com.zaxxer:HikariCP", version.ref = "hikaricp" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 
 [plugins]
-shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
 run-paper = { id = "xyz.jpenilla.run-paper", version.ref = "run-paper" }
