@@ -41,6 +41,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
@@ -519,7 +520,7 @@ class PlayerDataEngineTest {
 
     @Test
     void releaseMarkIsDroppedAfterBarrier() throws Exception {
-        java.util.concurrent.atomic.AtomicInteger barriers = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicInteger barriers = new AtomicInteger();
         Map<String, Supplier<CompletableFuture<?>>> gates = new ConcurrentHashMap<>();
         gates.put("streamBarrier", () -> {
             barriers.incrementAndGet();
@@ -538,8 +539,31 @@ class PlayerDataEngineTest {
     }
 
     @Test
+    void staleBarrierDoesNotClearNewerReleaseMark() throws Exception {
+        List<CompletableFuture<Void>> barriers = new CopyOnWriteArrayList<>();
+        Map<String, Supplier<CompletableFuture<?>>> gates = new ConcurrentHashMap<>();
+        gates.put("streamBarrier", () -> {
+            CompletableFuture<Void> b = new CompletableFuture<>();
+            barriers.add(b);
+            return b;
+        });
+        Node a = node("a", Runnable::run, gates);
+        UUID p = UUID.randomUUID();
+        a.load(p, "Steve");
+        a.engine.release(p); // R1, barrier 0 gated
+        a.engine.load(p, "Steve", Duration.ofSeconds(5)); // takes the mark, waits on barrier 1
+        a.engine.release(p); // R2, barrier 2 gated
+        barriers.get(0).complete(null); // stale: must not clear R2's mark
+
+        CompletableFuture<Doc> again = a.engine.load(p, "Steve", Duration.ofSeconds(5));
+
+        assertThat(barriers).hasSize(4);
+        assertThat(again).isNotDone();
+    }
+
+    @Test
     void releaseMarkSurvivesFailedBarrier() throws Exception {
-        java.util.concurrent.atomic.AtomicInteger barriers = new java.util.concurrent.atomic.AtomicInteger();
+        AtomicInteger barriers = new AtomicInteger();
         Map<String, Supplier<CompletableFuture<?>>> gates = new ConcurrentHashMap<>();
         gates.put("streamBarrier", () -> {
             if (barriers.incrementAndGet() == 1) return CompletableFuture.failedFuture(new IllegalStateException("x"));
