@@ -782,8 +782,10 @@ Paper-Servern herunterfährt. Dafür schreibt Pantheon sie in eine lokale SQLite
   läuft parallel dazu innerhalb derselben 10 Sekunden. Audit-Einträge, die dann noch im Puffer stehen, sind verloren,
   eine Outbox gibt es für sie nicht.
 
-Im Normalbetrieb kostet die Outbox also nichts. Bei einem harten Absturz (`kill -9`, Stromausfall) gehen nur Requests
-verloren, die gerade unterwegs waren und noch nicht in der Outbox standen, also Millisekunden.
+Im Normalbetrieb kostet die Outbox also nichts. Während eines Ausfalls sammelt Pantheon Writes bis zu 30 Sekunden pro
+Dokument im Speicher, bevor sie in die Outbox gehen. Bei `kill -9` gehen diese Writes und die Requests im Flug
+verloren, ein normaler Shutdown verliert nichts. Bei einem Stromausfall können zusätzlich Einträge seit dem letzten
+SQLite-Checkpoint verloren gehen (WAL, `synchronous=NORMAL`).
 
 ```sql
 CREATE TABLE outbox (
@@ -843,6 +845,8 @@ Proxys brauchen die Outbox nur, wenn Plugins auf ihnen Daten schreiben.
   Agora liest die erlaubten Tokens aus einer Datei (`AGORA_TOKENS_FILE`): eine Zeile `node_id=token`, `#` beginnt
   einen Kommentar. Der Node schickt bei jedem Aufruf die Header `x-agora-node: <node_id>` und
   `authorization: Bearer <token>`.
+- **Keine Verschlüsselung:** Die Verbindung ist unverschlüsselt. Der Agora-Port darf nur im privaten Netz erreichbar
+  sein.
 - **Größe:** Die maximale eingehende Nachricht beträgt auf beiden Seiten 16 MiB.
 - **Reihenfolge beim Deployment:** Agora vor Pantheon ausrollen. Pantheon baut seine Verbindung über `Barrier` auf (§3)
   und braucht dafür ein Agora, das sie kennt.
