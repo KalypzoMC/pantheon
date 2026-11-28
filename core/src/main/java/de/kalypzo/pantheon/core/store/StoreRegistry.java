@@ -47,6 +47,8 @@ public final class StoreRegistry implements AutoCloseable {
     public static final Duration LOAD_TIMEOUT = Duration.ofSeconds(10);
     /** Documents per page when loading a cached store (E6). */
     public static final int PAGE = 1000;
+    /** Consecutive load pages share this many documents; duplicates are harmless (the loader dedups by id). */
+    static final int PAGE_OVERLAP = 100;
 
     private static final Pattern NAME = Pattern.compile("[a-z0-9_]+");
     /**
@@ -247,9 +249,9 @@ public final class StoreRegistry implements AutoCloseable {
                 if (w == null || w.cache != cache) return;
                 if (--w.cacheRefs > 0) return;
                 w.cache = null;
-                cache.dispose();
                 releaseWatch(cache.ref);
             }
+            cache.dispose(); // outside lock: the cache reports changes under its lock and then takes this one
         }
     }
 
