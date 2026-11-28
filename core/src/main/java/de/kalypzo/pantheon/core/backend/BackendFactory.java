@@ -4,14 +4,12 @@ import de.kalypzo.pantheon.agora.NodeConfig;
 import de.kalypzo.pantheon.agora.NodeConfigException;
 import de.kalypzo.pantheon.core.backend.agora.AgoraBackend;
 import de.kalypzo.pantheon.core.backend.memory.InMemoryNetwork;
-import java.nio.file.Path;
 import java.util.Map;
 
 /** Picks the backend from the environment (E12, R12). */
 public final class BackendFactory {
 
     public static final String BACKEND = "PANTHEON_BACKEND";
-    public static final String NODE_ID = "PANTHEON_NODE_ID";
     public static final String DEFAULT_NODE_ID = "local";
 
     private BackendFactory() {}
@@ -24,11 +22,11 @@ public final class BackendFactory {
      *
      * @throws IllegalStateException if one of the Agora variables is missing (the message names it, never a value)
      */
-    public static Backend create(Map<String, String> env, Path dataFolder) {
+    public static Backend create(Map<String, String> env) {
         String kind = env.getOrDefault(BACKEND, "").trim();
         return switch (kind) {
             case "memory" -> {
-                String nodeId = env.getOrDefault(NODE_ID, "").trim();
+                String nodeId = env.getOrDefault(NodeConfig.ENV_NODE_ID, "").trim();
                 yield InMemoryNetwork.single(nodeId.isEmpty() ? DEFAULT_NODE_ID : nodeId);
             }
             case "", "agora" -> {

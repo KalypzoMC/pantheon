@@ -1,5 +1,6 @@
 package de.kalypzo.pantheon.core.data;
 
+import de.kalypzo.pantheon.core.Futures;
 import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.backend.ConnectionState;
 import de.kalypzo.pantheon.core.backend.DataBackend;
@@ -31,9 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -51,9 +50,10 @@ import org.jspecify.annotations.Nullable;
  * ops called before them (transfers in the sender's queue).
  *
  * <p>A failing unconditional request goes to the outbox with its key, as do all ops of the document collected after
- * it; while the outbox has entries for a document, new unconditional ops go straight into it. A unique violation
- * ({@link DuplicateValueException}) or an invalid request (IAE) is not retried: the ops are dropped, the local value
- * reverts and an ERROR is logged.
+ * it; while the outbox has entries for a document, new unconditional ops collect in one batch that goes into it
+ * after {@link #OUTBOX_LINGER}, at {@value #MAX_OPS} ops, before a conditional request or on {@link #flush}. A unique
+ * violation ({@link DuplicateValueException}) or an invalid request (IAE) is not retried: the ops are dropped, the
+ * local value reverts and an ERROR is logged.
  *
  * <p>Diffs that arise later (ack, rejection) reach the {@link #onDiff} listeners on {@code callbackExecutor}; the
  * diffs of {@link #write} are returned to the caller. Requests are sent on the calling or completing thread, never
@@ -65,6 +65,14 @@ public final class DocWriter {
     public static final int MAX_OPS = 500;
     /** A conditional request waits at most this long for the document's outbox entries to be replayed. */
     public static final Duration OUTBOX_WAIT = Duration.ofSeconds(5);
+    /**
+     * While a document has outbox entries, its open batch collects at most this long (or up to {@value #MAX_OPS} ops)
+     * before it goes to the outbox as one entry.
+     */
+    // shortcut: kill -9 during an outage loses up to 30 s of writes per document; flush() on shutdown loses none
+    public static final Duration OUTBOX_LINGER = Duration.ofSeconds(30);
+
+    Duration outboxLinger = OUTBOX_LINGER; // tests shorten it; read under lock
 
     private final DataBackend backend;
     private final Supplier<ConnectionState> connection;
@@ -76,6 +84,7 @@ public final class DocWriter {
     private final Object lock = new Object();
     private final Map<DocRef, DocState> docs = new HashMap<>();              // guarded by lock
     private final Map<String, DocState> byOutboxKey = new HashMap<>();       // guarded by lock
+    private final Map<String, DocState> byDocKey = new HashMap<>();          // same states as docs; guarded by lock
     private final List<CompletableFuture<Void>> idleWaiters = new ArrayList<>(); // guarded by lock
     private boolean flushed;                                                 // guarded by lock
     private final List<BiConsumer<DocRef, List<RowDiff>>> listeners = new CopyOnWriteArrayList<>();
@@ -194,8 +203,11 @@ public final class DocWriter {
         return result;
     }
 
-    /** The drainer (P-14) replayed an outbox entry: its ops leave {@code pending}, the rows are adopted. */
-    public void outboxAcked(String idempotencyKey, ApplyResult result) {
+    /**
+     * The drainer (P-14) replayed an outbox entry of {@code docKey}: its ops leave {@code pending}, the rows are
+     * adopted. The entry must already have left the outbox.
+     */
+    public void outboxAcked(String idempotencyKey, String docKey, ApplyResult result) {
         List<Runnable> after = new ArrayList<>();
         synchronized (lock) {
             DocState s = byOutboxKey.remove(idempotencyKey);
@@ -207,10 +219,9 @@ public final class DocWriter {
             } else { // an entry from before a restart: update whoever holds the rows
                 for (Map.Entry<DocRef, List<Row>> e : rowsByDoc(result.rows()).entrySet()) {
                     DocState other = docs.get(e.getKey());
-                    if (other == null) continue;
-                    dispatch(other.ref, other.handle.acked(idempotencyKey, e.getValue()), after);
-                    pump(other, after);
+                    if (other != null) dispatch(other.ref, other.handle.acked(idempotencyKey, e.getValue()), after);
                 }
+                pumpWaiting(docKey, after);
             }
         }
         run(after);
@@ -219,19 +230,29 @@ public final class DocWriter {
     /**
      * The drainer (P-14) gave up on an outbox entry (unique violation E27, invalid request, {@code applied == false},
      * or older than 20 h and moved to {@code outbox_dead}): its ops are dropped and the local value reverts. The entry
-     * must already have left the outbox. An entry from before a restart has no local ops; nothing happens then.
+     * must already have left the outbox. An entry from before a restart has no local ops; requests of {@code docKey}
+     * waiting for the outbox may go on then.
      */
-    public void outboxRejected(String idempotencyKey) {
+    public void outboxRejected(String idempotencyKey, String docKey) {
         List<Runnable> after = new ArrayList<>();
         synchronized (lock) {
             DocState s = byOutboxKey.remove(idempotencyKey);
-            if (s == null) return;
-            s.outboxKeys.remove(idempotencyKey);
-            dispatch(s.ref, s.handle.rejected(idempotencyKey), after);
-            pump(s, after);
-            dropIfUnused(s);
+            if (s != null) {
+                s.outboxKeys.remove(idempotencyKey);
+                dispatch(s.ref, s.handle.rejected(idempotencyKey), after);
+                pump(s, after);
+                dropIfUnused(s);
+            } else {
+                pumpWaiting(docKey, after);
+            }
         }
         run(after);
+    }
+
+    /** An entry unknown to this writer left the outbox: the document's waiting or lingering head may go on now. */
+    private void pumpWaiting(String docKey, List<Runnable> after) {
+        DocState s = byDocKey.get(docKey);
+        if (s != null) pump(s, after);
     }
 
     /**
@@ -247,10 +268,16 @@ public final class DocWriter {
      */
     public CompletableFuture<Void> flush(Duration max) {
         CompletableFuture<Void> idle = new CompletableFuture<>();
+        List<Runnable> after = new ArrayList<>();
         synchronized (lock) {
-            if (allIdle()) idle.complete(null);
-            else idleWaiters.add(idle);
+            if (allIdle()) {
+                idle.complete(null);
+            } else {
+                idleWaiters.add(idle);
+                for (DocState s : List.copyOf(docs.values())) pump(s, after); // lingering batches go to the outbox now
+            }
         }
+        run(after);
         return idle.completeOnTimeout(null, max.toMillis(), TimeUnit.MILLISECONDS).thenRun(this::moveRestToOutbox);
     }
 
@@ -329,6 +356,7 @@ public final class DocWriter {
             boolean outboxed = flushed || outbox.hasEntries(Outbox.docKey(s.ref));
             switch (head) {
                 case Batch b -> {
+                    if (outboxed && lingers(s, b)) return;
                     close(s, b);
                     s.queue.pollFirst();
                     if (outboxed) {
@@ -363,6 +391,32 @@ public final class DocWriter {
                 after.add(() -> waiters.forEach(w -> w.complete(null)));
             }
         }
+    }
+
+    /**
+     * During an outage the open batch at the end of the queue stays open and collects, so the outbox gets one entry per
+     * {@link #OUTBOX_LINGER} instead of one per call. A full batch, a waiting flush or shutdown sends it on at once.
+     */
+    private boolean lingers(DocState s, Batch b) {
+        if (flushed || !idleWaiters.isEmpty() || b.request != null || s.queue.size() > 1 || b.ops.size() >= MAX_OPS) {
+            return false;
+        }
+        if (!s.lingering) {
+            s.lingering = true;
+            CompletableFuture.delayedExecutor(outboxLinger.toMillis(), TimeUnit.MILLISECONDS)
+                    .execute(() -> lingerEnded(s));
+        }
+        return true;
+    }
+
+    private void lingerEnded(DocState s) {
+        List<Runnable> after = new ArrayList<>();
+        synchronized (lock) {
+            s.lingering = false;
+            if (s.inFlight == null && s.queue.peekLast() instanceof Batch b) close(s, b);
+            pump(s, after);
+        }
+        run(after);
     }
 
     private enum Start { SEND, FAILED, WAIT }
@@ -414,7 +468,7 @@ public final class DocWriter {
                 pump(s, after);
             }
             after.addFirst(() -> {
-                if (e != null) c.result.completeExceptionally(unwrap(e));
+                if (e != null) c.result.completeExceptionally(Futures.unwrap(e));
                 else c.result.complete(r);
             });
             run(after);
@@ -429,7 +483,7 @@ public final class DocWriter {
                 pump(s, after);
             }
             after.addFirst(() -> {
-                if (e != null) d.result.completeExceptionally(unwrap(e));
+                if (e != null) d.result.completeExceptionally(Futures.unwrap(e));
                 else d.result.complete(r);
             });
             run(after);
@@ -450,7 +504,7 @@ public final class DocWriter {
                 pump(s, after);
             }
             after.addFirst(() -> {
-                if (e != null) t.result.completeExceptionally(unwrap(e));
+                if (e != null) t.result.completeExceptionally(Futures.unwrap(e));
                 else t.result.complete(r);
             });
             run(after);
@@ -464,7 +518,7 @@ public final class DocWriter {
             boolean alreadyInOutbox = s.inFlightInOutbox;
             s.inFlightInOutbox = false;
             String key = b.request.idempotencyKey();
-            Throwable cause = e == null ? null : unwrap(e);
+            Throwable cause = e == null ? null : Futures.unwrap(e);
             if (e == null && r.applied()) {
                 ack(s, key, r.rows(), after);
             } else if (cause == null || cause instanceof DuplicateValueException
@@ -587,11 +641,17 @@ public final class DocWriter {
     // ---------- state ----------
 
     private DocState state(DocRef ref) {
-        return docs.computeIfAbsent(ref, DocState::new);
+        return docs.computeIfAbsent(ref, r -> {
+            DocState s = new DocState(r);
+            byDocKey.put(Outbox.docKey(r), s);
+            return s;
+        });
     }
 
     private void dropIfUnused(DocState s) {
-        if (s.refs == 0 && s.idle() && s.outboxKeys.isEmpty()) docs.remove(s.ref, s);
+        if (s.refs == 0 && s.idle() && s.outboxKeys.isEmpty() && docs.remove(s.ref, s)) {
+            byDocKey.remove(Outbox.docKey(s.ref), s);
+        }
     }
 
     private boolean allIdle() {
@@ -635,14 +695,6 @@ public final class DocWriter {
         return UuidV7.next(clock).toString();
     }
 
-    private static Throwable unwrap(Throwable e) {
-        Throwable t = e;
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
-    }
-
     private static void run(List<Runnable> actions) {
         for (Runnable r : actions) r.run();
     }
@@ -682,9 +734,6 @@ public final class DocWriter {
             calls.getLast().add(op);
         }
 
-        void addRaw(List<FieldOp> ops, long call) {
-            for (FieldOp op : ops) addRaw(op, call);
-        }
     }
 
     private static final class Conditional extends Item {
@@ -732,6 +781,7 @@ public final class DocWriter {
         final Set<String> outboxKeys = new HashSet<>();
         @Nullable Item inFlight;
         boolean inFlightInOutbox; // flush wrote the in-flight batch to the outbox already
+        boolean lingering; // a linger timer is scheduled (at most one per document)
         int refs;
         long calls; // numbers the write calls, so a rejected batch can be split per call
 

@@ -119,13 +119,13 @@ class ProtoMapperTest {
         Row empty = new Row(new StoreDoc(new StoreRef("lobby", "clans"), "id1"), 0L, Map.of());
         assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(empty))).isEqualTo(empty);
         DocSnapshot snap = new DocSnapshot(new PlayerDoc(PLAYER), List.of(row));
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(snap))).isEqualTo(snap);
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(snap))).isEqualTo(snap);
         DocSnapshot noRows = new DocSnapshot(new StoreDoc(new StoreRef("lobby", "clans"), "x"), List.of());
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(noRows))).isEqualTo(noRows);
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(noRows))).isEqualTo(noRows);
         DocChanged changed = new DocChanged(new PlayerRow(PLAYER, "lobby"), 9L, false, outer, "key-1");
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(changed))).isEqualTo(changed);
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(changed))).isEqualTo(changed);
         DocChanged deleted = new DocChanged(new StoreDoc(new StoreRef("lobby", "clans"), "id"), 10L, true, Map.of(), null);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(deleted))).isEqualTo(deleted);
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(deleted))).isEqualTo(deleted);
         assertThatThrownBy(() -> ProtoMapper.toProtoValue(new Object())).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -149,14 +149,14 @@ class ProtoMapperTest {
             assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(s))).isEqualTo(s);
         }
         SortSpec sort = new SortSpec(COINS, true);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(sort))).isEqualTo(sort);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(new SortSpec(RATIO, false)))).isEqualTo(new SortSpec(RATIO, false));
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(sort))).isEqualTo(sort);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(new SortSpec(RATIO, false)))).isEqualTo(new SortSpec(RATIO, false));
         for (QueryTarget t : List.<QueryTarget>of(new QueryTarget.Players(), new QueryTarget.StoreTarget(new StoreRef("lobby", "clans")))) {
-            assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(t))).isEqualTo(t);
+            assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(t))).isEqualTo(t);
         }
         QuerySpec spec = new QuerySpec(List.of(new FieldCondition(COINS, new Predicate.Gt(3L))),
                 List.of(sort), 100, 20);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(spec))).isEqualTo(spec);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(spec))).isEqualTo(spec);
         for (DocRef ref : List.<DocRef>of(new PlayerDoc(PLAYER), new StoreDoc(new StoreRef("lobby", "clans"), "id"))) {
             assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(ref))).isEqualTo(ref);
         }
@@ -191,17 +191,17 @@ class ProtoMapperTest {
                 .append(Component.text("klick").clickEvent(ClickEvent.runCommand("/spawn"))
                         .hoverEvent(HoverEvent.showText(Component.text("Tooltip", NamedTextColor.RED))));
         Delivery chat = new Delivery(DeliveryKind.CHAT, c, null, null, null);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(chat))).isEqualTo(chat);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(chat))).isEqualTo(chat);
         Delivery bar = new Delivery(DeliveryKind.ACTION_BAR, c, null, null, null);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(bar))).isEqualTo(bar);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(bar))).isEqualTo(bar);
         Title.Times times = Title.Times.times(Duration.ofMillis(500), Duration.ofSeconds(3), Duration.ofMillis(750));
         Delivery title = new Delivery(DeliveryKind.TITLE, c, Component.text("sub"), times, null);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(title))).isEqualTo(title);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(title))).isEqualTo(title);
         Delivery titleNoTimes = new Delivery(DeliveryKind.TITLE, c, Component.empty(), null, null);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(titleNoTimes)).times()).isNull();
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(titleNoTimes)).times()).isNull();
         Sound sound = Sound.sound(Key.key("block.note_block.pling"), Sound.Source.MASTER, 1f, 0.5f);
         Delivery snd = new Delivery(DeliveryKind.SOUND, null, null, null, sound);
-        Delivery back = ProtoMapper.fromProto(ProtoMapper.toProto(snd));
+        Delivery back = ProtoMapperReverse.fromProto(ProtoMapper.toProto(snd));
         assertThat(back).isEqualTo(snd);
         assertThat(back.content()).isNull();
         assertThat(ProtoMapper.toProto(snd).getSound().getSource()).isEqualTo("master");
@@ -212,11 +212,11 @@ class ProtoMapperTest {
     void presenceAndLocationRoundTrip() {
         PresenceEntry e = new PresenceEntry(PLAYER, "Steve", "lobby-1", "proxy-1", Locale.forLanguageTag("en-US"),
                 Instant.ofEpochMilli(1700000000123L));
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(e))).isEqualTo(e);
-        assertThat(ProtoMapper.toProto(e).getLocale()).isEqualTo("en-US");
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(e))).isEqualTo(e);
+        assertThat(ProtoMapperReverse.toProto(e).getLocale()).isEqualTo("en-US");
         PresenceEntry noServer = new PresenceEntry(PLAYER, "Steve", null, "proxy-1", Locale.GERMANY, Instant.ofEpochMilli(1));
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(noServer))).isEqualTo(noServer);
-        var emptyLocale = ProtoMapper.toProto(noServer).toBuilder().setLocale("").build();
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(noServer))).isEqualTo(noServer);
+        var emptyLocale = ProtoMapperReverse.toProto(noServer).toBuilder().setLocale("").build();
         assertThat(ProtoMapper.fromProto(emptyLocale).locale()).isEqualTo(Locale.GERMANY);
         NetworkLocation loc = new NetworkLocation("lobby", "world", 1.5, -2.0, Double.MAX_VALUE, 90.5f, -10f);
         assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(loc))).isEqualTo(loc);
@@ -282,11 +282,11 @@ class ProtoMapperTest {
         assertThat(back.with().get("amount")).isInstanceOf(Long.class).isEqualTo(5L);
 
         AuditBundle bundle = new AuditBundle(List.of(full, bare), 7);
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(bundle))).isEqualTo(bundle);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(bundle))).isEqualTo(bundle);
         assertThat(ProtoMapper.toProto(bundle).getDropped()).isEqualTo(7);
 
         StoredAuditRecord stored = new StoredAuditRecord(full, "lobby-02");
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(stored))).isEqualTo(stored);
+        assertThat(ProtoMapper.fromProto(ProtoMapperReverse.toProto(stored))).isEqualTo(stored);
         assertThatThrownBy(() -> ProtoMapper.toProto(new AuditRecord(ENTRY_ID, PLAYER, "a:b", null, null, null,
                 Map.of("list", List.of())))).isInstanceOf(IllegalArgumentException.class);
     }
@@ -300,7 +300,7 @@ class ProtoMapperTest {
                 new Viewer(null, "console", "command"));
 
         for (TimelineSpec spec : List.of(full, bare)) {
-            assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(spec))).isEqualTo(spec);
+            assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(spec))).isEqualTo(spec);
         }
         TimelineRequest bareProto = ProtoMapper.toProto(bare);
         assertThat(bareProto.getFromMillis()).isZero(); // R26: 0 = unset
@@ -311,14 +311,14 @@ class ProtoMapperTest {
         // no viewer: the request carries none and Agora answers INVALID_ARGUMENT
         TimelineSpec noViewer = new TimelineSpec(PLAYER, null, null, List.of(), 100, null, null, null);
         assertThat(ProtoMapper.toProto(noViewer).hasViewer()).isFalse();
-        assertThat(ProtoMapper.fromProto(ProtoMapper.toProto(noViewer))).isEqualTo(noViewer);
+        assertThat(ProtoMapperReverse.fromProto(ProtoMapper.toProto(noViewer))).isEqualTo(noViewer);
     }
 
     @Test
     void timelineResponsePagesWithAndWithoutCursor() {
         StoredAuditRecord a = new StoredAuditRecord(new AuditRecord(ENTRY_ID, PLAYER, "shop:buy", null, null, null,
                 Map.of("n", 1L)), "lobby-01");
-        StoredAuditEntry proto = ProtoMapper.toProto(a);
+        StoredAuditEntry proto = ProtoMapperReverse.toProto(a);
 
         TimelineResult full = ProtoMapper.fromProto(TimelineResponse.newBuilder().addEntries(proto)
                 .setCursor(ProtoMapper.toBytes(ENTRY_ID)).build());

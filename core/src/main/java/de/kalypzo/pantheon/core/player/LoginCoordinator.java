@@ -6,9 +6,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -19,7 +17,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <ol>
  *   <li>{@link #preLogin}: loads all namespaces (this node becomes holder, {@code pantheon.name} is written) within
  *       the login timeout. A failure is a {@link LoginOutcome.Denied}, never empty data.
- *   <li>After an allowed pre-login the player must join within the join grace (30 s): {@link #joined} stops the
+ *   <li>After an allowed pre-login the player must join within the join grace (5 min): {@link #joined} stops the
  *       timer, otherwise the player is released. {@link #loginAborted} (the login was refused after the pre-login)
  *       releases at once.
  *   <li>{@link #quit} releases: the profile leaves memory, writes still running finish in the background.
@@ -30,7 +28,12 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class LoginCoordinator {
 
-    public static final Duration DEFAULT_JOIN_GRACE = Duration.ofSeconds(30);
+    /**
+     * Time between an allowed pre-login and the join. It must cover the configuration phase (resource pack, dialogs),
+     * which lies between pre-login and join and can take minutes; a shorter grace releases a player who is still
+     * loading.
+     */
+    public static final Duration DEFAULT_JOIN_GRACE = Duration.ofMinutes(5);
 
     private final PlayerDataEngine engine;
     private final ScheduledExecutorService scheduler;
@@ -62,7 +65,7 @@ public final class LoginCoordinator {
         Objects.requireNonNull(name, "name");
         return engine.load(player, name, loginTimeout).handle((doc, e) -> e == null
                 ? allowed(player, doc)
-                : new LoginOutcome.Denied(unwrap(e)));
+                : new LoginOutcome.Denied(e));
     }
 
     /**
@@ -121,13 +124,5 @@ public final class LoginCoordinator {
     private void cancelTimer(UUID player) {
         ScheduledFuture<?> timer = awaitingJoin.remove(player);
         if (timer != null) timer.cancel(false);
-    }
-
-    private static Throwable unwrap(Throwable e) {
-        Throwable t = e;
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 }

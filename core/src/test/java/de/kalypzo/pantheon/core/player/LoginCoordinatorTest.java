@@ -121,7 +121,7 @@ class LoginCoordinatorTest {
     }
 
     @Test
-    void noJoinWithin30sReleases() throws Exception {
+    void noJoinWithinGraceReleases() throws Exception {
         assertThat(preLogin()).isInstanceOf(LoginOutcome.Allowed.class);
 
         // the client disconnects before the join: neither loginAborted nor joined is called

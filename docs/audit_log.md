@@ -228,7 +228,9 @@ Regeln:
   ([player.md §5](player.md#5-drei-datenebenen)). Ein neues `begin` beendet die alte Trace, ohne etwas zu loggen.
 - **Sie endet** mit `end(...)`, spätestens beim Quit oder Serverwechsel. Einen Timeout gibt es nicht. Pantheon beendet
   die Traces eines Spielers im `PlayerQuitEvent` auf `MONITOR`. Einträge von Plugins bis `HIGHEST` tragen die Trace
-  also noch, wie bei den Spielerdaten ([player.md §7](player.md#7-lebenszyklus)).
+  also noch, wie bei den Spielerdaten ([player.md §7](player.md#7-lebenszyklus)). Beim Join auf diesen Node
+  (`PlayerJoinEvent`, `LOWEST`) beendet Pantheon eine übrig gebliebene Trace ebenfalls. Eine Trace, die vor dem Join
+  begann (etwa in `PanPlayerLoadEvent`), endet also dort.
 - **Sie gilt für alle Plugin-Einträge** über diesen Spieler auf diesem Node, egal welches Plugin sie schreibt. Darum
   muss keine API einen Trace-Parameter bekommen.
 - **Nicht für `pantheon:*`.** Chat, Commands und Session-Einträge bekommen keine Trace, sonst stünde jede Chatnachricht
@@ -305,14 +307,14 @@ pantheon.audit().hideCommand("authme:login");
 - **Verglichen wird der aufgelöste Command**, nicht das getippte Label. `/tell`, `/w`, `/m` und `/essentials:msg` sind
   damit auf einmal versteckt. Aufgelöst wird beim Event, die Reihenfolge, in der Plugins ihre Commands registrieren,
   spielt also keine Rolle.
-- **Defaults:** Pantheon versteckt von sich aus `login`, `l`, `register`, `reg`, `changepassword` und
-  `changepass`, egal aus welchem Plugin. Ein Passwort soll nie im Log stehen, auch wenn jemand vergessen hat, den
+- **Defaults:** Pantheon versteckt von sich aus `login`, `l`, `register`, `reg`, `changepassword`,
+  `changepass`, `unregister` und `unreg`, egal aus welchem Plugin. Ein Passwort soll nie im Log stehen, auch wenn jemand vergessen hat, den
   Command zu verstecken.
 - **Genaue Regel.** Ein Command ist versteckt, wenn der aufgelöste Command eine versteckte Identität hat, oder wenn das
   getippte Label ohne Namespace, der Name oder einer der Aliase des aufgelösten Commands in den Defaults steht.
   Groß- und Kleinschreibung spielt keine Rolle. Ein unbekanntes Label aus den Defaults ist ebenfalls versteckt, auch
   wenn es keinen Command dazu gibt. `/LOGIN`, `/authme:l` und `/register` eines unbekannten Plugins stehen also nie im
-  Log.
+  Log. Bei unbekannten Commands steht nur das Label im Log, nie die Argumente.
 - **Wie das Label gelesen wird.** Alle führenden Slashes und Leerzeichen werden entfernt, der Namespace wird am
   **letzten** `:` abgetrennt (`a:b:login` ergibt `login`), und verglichen wird mit `Locale.ROOT`. Bei
   `/LOGIN` mit türkischen Systemeinstellungen würde ein `I` sonst nicht zu `i`.

@@ -38,6 +38,7 @@ import de.kalypzo.pantheon.agora.AgoraConnection;
 import de.kalypzo.pantheon.agora.ConnectionListener;
 import de.kalypzo.pantheon.agora.NodeConfig;
 import de.kalypzo.pantheon.agora.NodeStateSupplier;
+import de.kalypzo.pantheon.core.Futures;
 import de.kalypzo.pantheon.core.audit.AuditBundle;
 import de.kalypzo.pantheon.core.audit.TimelineResult;
 import de.kalypzo.pantheon.core.audit.TimelineSpec;
@@ -115,7 +116,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>State: {@code CONNECTING} after {@link #start}, {@code CONNECTED} once Agora acknowledged the barrier the
  *       connection sends right after Hello (R49: auth passed, Hello handled; Welcome is not awaited),
  *       {@code DISCONNECTED} when the stream ends (the connection reconnects with backoff), {@code FATAL} on
- *       {@code UNAUTHENTICATED}/{@code PERMISSION_DENIED} of the stream (no reconnect; such a node is never
+ *       {@code UNAUTHENTICATED}/{@code PERMISSION_DENIED} or {@code ABORTED} "replaced" of the stream (no reconnect; such a node is never
  *       CONNECTED). A unary UNAUTHENTICATED/PERMISSION_DENIED is reported as {@link DataUnavailableException}: the
  *       stream decides about FATAL.
  *   <li>Hello/Heartbeat report the {@link NodeState} given to {@link #start} together with what this backend
@@ -171,7 +172,7 @@ public final class AgoraBackend implements Backend {
             t.setDaemon(true);
             return t;
         });
-        this.connection = new AgoraConnection(config, NodeKind.PAPER, new StateSupplier(), new Listener());
+        this.connection = new AgoraConnection(config, new StateSupplier(), new Listener());
     }
 
     public String nodeId() {
@@ -355,7 +356,7 @@ public final class AgoraBackend implements Backend {
         return ack.orTimeout(BARRIER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS).handle((v, e) -> {
             barriers.remove(id);
             if (e == null) return null;
-            Throwable cause = unwrap(e);
+            Throwable cause = Futures.unwrap(e);
             if (cause instanceof TimeoutException) {
                 throw new DataUnavailableException("stream barrier not acknowledged within 5 s");
             }
@@ -506,8 +507,8 @@ public final class AgoraBackend implements Backend {
     @Override
     public void deliver(UUID player, Delivery delivery) {
         Objects.requireNonNull(delivery, "delivery");
-        // Fire-and-forget; lost while disconnected (agora §8).
-        connection.send(NodeMessage.newBuilder().setSendDelivery(SendDelivery.newBuilder()
+        // Fire-and-forget; lost while disconnected (agora §8) or while the stream is backed up.
+        connection.trySend(NodeMessage.newBuilder().setSendDelivery(SendDelivery.newBuilder()
                 .setPlayer(player.toString()).setDelivery(ProtoMapper.toProto(delivery))).build());
     }
 
@@ -590,13 +591,6 @@ public final class AgoraBackend implements Backend {
 
     private static ExpectedOnlinePlayerException offline(UUID player) {
         return new ExpectedOnlinePlayerException(player, ExpectedOnlinePlayerException.Scope.NETWORK);
-    }
-
-    private static Throwable unwrap(Throwable t) {
-        while ((t instanceof CompletionException || t instanceof ExecutionException) && t.getCause() != null) {
-            t = t.getCause();
-        }
-        return t;
     }
 
     // ---------- internals: stream ----------

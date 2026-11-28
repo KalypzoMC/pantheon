@@ -9,12 +9,10 @@ import de.kalypzo.pantheon.core.runtime.BootstrapResult;
 import de.kalypzo.pantheon.paper.audit.PaperAuditService;
 import de.kalypzo.pantheon.paper.audit.PaperCommandResolver;
 import de.kalypzo.pantheon.player.LocalPanPlayer;
-import de.kalypzo.pantheon.player.PanPlayer;
-import de.kalypzo.pantheon.player.PanPlayerFactory;
-import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -22,7 +20,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * What every plugin's {@link PantheonImpl} shares (megalodon §1: the expensive infrastructure exists once): the core
  * graph of {@link BootstrapResult.Started}, the main thread and Pantheon's own language files.
  *
- * <p>Seams for later work: P-24 sets a {@link #panPlayers(PanPlayerFactory) PanPlayer factory} for the players of
+ * <p>Seams for later work: P-24 sets a {@link #localPlayerFactory(Function) PanPlayer factory} for the players of
  * this server ({@link #localPlayers()}), P-25 left it as the handles of this server (the network-wide view is the
  * {@link PaperPlayerService} of each plugin); the login timeout and the {@code InMemoryNetwork} are in
  * {@link #started()}.
@@ -34,35 +32,8 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class PantheonRuntime implements AutoCloseable {
 
-    private static final PanPlayerFactory MISSING = new PanPlayerFactory() {
-        @Override
-        public LocalPanPlayer local(Player player) {
-            throw missing();
-        }
-
-        @Override
-        public Optional<PanPlayer> online(UUID uuid) {
-            throw missing();
-        }
-
-        @Override
-        public Optional<PanPlayer> online(String name) {
-            throw missing();
-        }
-
-        @Override
-        public Collection<PanPlayer> online() {
-            throw missing();
-        }
-
-        @Override
-        public Collection<LocalPanPlayer> onlineLocal() {
-            throw missing();
-        }
-
-        private UnsupportedOperationException missing() {
-            return new UnsupportedOperationException("PanPlayer is not available yet (P-24/P-25)");
-        }
+    private static final Function<Player, LocalPanPlayer> MISSING = p -> {
+        throw new IllegalStateException("PanPlayer is not available yet");
     };
 
     private final JavaPlugin plugin;
@@ -70,7 +41,7 @@ public final class PantheonRuntime implements AutoCloseable {
     private final MainThreadExecutor mainThread;
     private final ResourceLister pantheonResources;
     private final LocalPlayers localPlayers = new LocalPlayers();
-    private volatile PanPlayerFactory panPlayers = MISSING;
+    private volatile Function<Player, LocalPanPlayer> localPlayerFactory = MISSING;
     private final AuditBuffer auditBuffer;
     private final TraceRegistry traces;
     private final HiddenCommands hiddenCommands;
@@ -137,16 +108,17 @@ public final class PantheonRuntime implements AutoCloseable {
     public LanguageHooks languageHooks() {
         return new LanguageHooks().broadcastTarget(plugin::getServer)
                 .playerLookup(audience -> audience instanceof Player p
-                        ? Optional.of(panPlayers().local(p)) : Optional.empty());
+                        ? Optional.of(local(p)) : Optional.empty());
     }
 
-    public PanPlayerFactory panPlayers() {
-        return panPlayers;
+    /** The handle of a player on this server; never null. */
+    public LocalPanPlayer local(Player player) {
+        return localPlayerFactory.apply(player);
     }
 
-    /** P-24/P-25: the factory of PanPlayers. */
-    public void panPlayers(PanPlayerFactory factory) {
-        this.panPlayers = Objects.requireNonNull(factory, "factory");
+    /** P-24/P-25: how a Bukkit player becomes its handle. */
+    public void localPlayerFactory(Function<Player, LocalPanPlayer> factory) {
+        this.localPlayerFactory = Objects.requireNonNull(factory, "factory");
     }
 
     /** The players of this server (P-24: from their join to their quit). */

@@ -229,8 +229,9 @@ Unbedingte Operationen sind `void`. Pantheon führt sie im Hintergrund aus:
   schuldige Aufruf wird verworfen.
 - **Aufgeben:** Ein Request, der nach 20 Stunden noch nicht angekommen ist, wird nicht mehr geschickt. Pantheon loggt
   einen Fehler mit den vollständigen Operationen, damit ein Admin sie nachtragen kann.
-- **Absturz:** Verloren gehen nur Requests, die gerade unterwegs waren und noch nicht in der Outbox standen, also
-  Millisekunden.
+- **Absturz:** Während eines Ausfalls sammelt Pantheon Writes, die nach einem gescheiterten Request
+  eintreffen, bis zu 30 Sekunden (höchstens 500 Operationen) pro Dokument im Speicher, bevor sie in die Outbox gehen.
+  `kill -9` verliert diese Writes und die Requests im Flug, ein normaler Shutdown nichts. Bei einem Stromausfall können zusätzlich Einträge seit dem letzten SQLite-Checkpoint verloren gehen.
 
 ---
 

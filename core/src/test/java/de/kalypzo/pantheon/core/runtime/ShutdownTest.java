@@ -180,7 +180,7 @@ class ShutdownTest {
             ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
             try {
                 DocWriter writer2 = new DocWriter(second, reopened, Clock.systemUTC(), Runnable::run, log);
-                OutboxDrainer drainer = new OutboxDrainer(reopened, second, writer2, Clock.systemUTC(), scheduler, log);
+                OutboxDrainer drainer = new OutboxDrainer(reopened, second, writer2, scheduler, log);
                 drainer.drain().get(5, TimeUnit.SECONDS);
 
                 await().atMost(Duration.ofSeconds(5)).until(() -> reopened.pendingByDoc().isEmpty());

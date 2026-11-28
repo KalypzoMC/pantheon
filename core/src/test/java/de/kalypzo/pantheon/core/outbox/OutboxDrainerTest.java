@@ -23,6 +23,7 @@ import de.kalypzo.pantheon.core.data.wire.CreateResult;
 import de.kalypzo.pantheon.core.data.wire.DocChanged;
 import de.kalypzo.pantheon.core.data.wire.DocSnapshot;
 import de.kalypzo.pantheon.core.data.wire.FieldCondition;
+import de.kalypzo.pantheon.core.data.wire.Predicate;
 import de.kalypzo.pantheon.core.data.wire.QuerySpec;
 import de.kalypzo.pantheon.core.data.wire.RowRef;
 import de.kalypzo.pantheon.core.data.wire.TransferResult;
@@ -86,7 +87,7 @@ class OutboxDrainerTest {
         });
         outbox = Outbox.open(dir.resolve("outbox.db"), clock, log);
         writer = new DocWriter(node, outbox, clock, Runnable::run, log);
-        drainer = new OutboxDrainer(outbox, node, writer, clock, scheduler, log);
+        drainer = new OutboxDrainer(outbox, node, writer, scheduler, log);
     }
 
     @AfterEach
@@ -107,13 +108,29 @@ class OutboxDrainerTest {
     }
 
     @Test
-    void drainerReplaysInOrderAfterReconnect() {
+    void drainerReplaysEntriesOfOneDocInOrder() {
+        for (String tag : List.of("a", "b", "c")) {
+            outbox.append(Outbox.docKey(alice), new WriteRequest(UuidV7.next(clock).toString(), alice,
+                    List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, tag)), List.of(), clock.instant()));
+        }
+        assertThat(outbox.pendingByDoc().get(Outbox.docKey(alice))).hasSize(3);
+
+        CompletableFuture<Void> done = drainer.drain();
+        scheduler.runDue();
+
+        assertThat(done).isCompleted();
+        assertThat(outbox.pendingByDoc()).isEmpty();
+        assertThat(stored(alice, "economy")).containsEntry("coins", 103L).containsEntry("tag", "c");
+    }
+
+    @Test
+    void collectedOpsAreSentDirectlyOnceOutboxIsReplayed() {
         DocHandle handle = writer.acquire(alice);
         network.outage();
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "a")));
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "b")));
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "c")));
-        assertThat(outbox.pendingByDoc().get(Outbox.docKey(alice))).hasSize(3);
+        assertThat(outbox.pendingByDoc().get(Outbox.docKey(alice))).hasSize(1); // the rest collects (OUTBOX_LINGER)
         assertThat(handle.view("economy")).containsEntry("coins", 103L);
 
         network.restore();
@@ -212,7 +229,7 @@ class OutboxDrainerTest {
     void failedSendWhileConnectedIsReplayedWithoutReconnect() {
         FlakyBackend flaky = new FlakyBackend(node);
         DocWriter direct = new DocWriter(flaky, node::state, outbox, clock, Runnable::run, log);
-        try (OutboxDrainer own = new OutboxDrainer(outbox, flaky, direct, clock, scheduler, log)) {
+        try (OutboxDrainer own = new OutboxDrainer(outbox, flaky, direct, scheduler, log)) {
             DocHandle handle = direct.acquire(alice);
             flaky.failNext = 1; // e.g. a deadline: the connection stays CONNECTED, no drain() comes
             direct.write(alice, List.of(new FieldOp.Inc(COINS, 1)));
@@ -302,6 +319,30 @@ class OutboxDrainerTest {
         assertThat(handle.pending()).isEmpty();
         assertThat(handle.view("lobby")).doesNotContainEntry("tag", "x");
         assertThat(logs).anyMatch(r -> r.getLevel() == Level.SEVERE);
+    }
+
+    @Test
+    void rejectedPreRestartEntryReleasesWaitingConditional() {
+        StoreRef clans = new StoreRef("lobby", "clans");
+        node.declareIndex(new IndexDeclaration(new QueryTarget.StoreTarget(clans), CLAN_TAG, true)).join();
+        StoreDoc red = new StoreDoc(clans, "red");
+        StoreDoc blue = new StoreDoc(clans, "blue");
+        node.create(UuidV7.next(clock).toString(), red, Map.of()).join();
+        node.create(UuidV7.next(clock).toString(), blue, Map.of()).join();
+        node.apply(new WriteRequest(UuidV7.next(clock).toString(), red, List.of(new FieldOp.Set(CLAN_TAG, "x")),
+                List.of(), clock.instant())).join();
+        outbox.append(Outbox.docKey(blue), new WriteRequest(UuidV7.next(clock).toString(), blue,
+                List.of(new FieldOp.Set(CLAN_TAG, "x")), List.of(), clock.instant())); // before a restart
+        FieldCondition untagged = new FieldCondition(CLAN_TAG, new Predicate.Not(new Predicate.Exists()));
+        CompletableFuture<ApplyResult> conditional =
+                writer.writeConditional(blue, List.of(new FieldOp.Set(CLAN_TAG, "y")), List.of(untagged));
+        assertThat(conditional).isNotDone(); // waits for the outbox
+
+        drainer.drain();
+        scheduler.runDue(); // the replay violates the unique index and is rejected
+
+        assertThat(outbox.pendingByDoc()).isEmpty();
+        assertThat(conditional).isCompleted(); // sent now, not failed after OUTBOX_WAIT
     }
 
     /** Delegates to the node; fails the next {@code failNext} applies with {@link DataUnavailableException}. */

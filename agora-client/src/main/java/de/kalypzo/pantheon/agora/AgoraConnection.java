@@ -2,7 +2,6 @@ package de.kalypzo.pantheon.agora;
 
 import de.kalypzo.agora.proto.v1.AgoraGrpc;
 import de.kalypzo.agora.proto.v1.Barrier;
-import de.kalypzo.agora.proto.v1.NodeKind;
 import de.kalypzo.agora.proto.v1.NodeMessage;
 import de.kalypzo.agora.proto.v1.ServiceMessage;
 import io.grpc.CallOptions;
@@ -16,6 +15,7 @@ import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.stub.ClientCallStreamObserver;
 import io.grpc.stub.StreamObserver;
 
 import java.time.Clock;
@@ -34,8 +34,8 @@ import java.util.random.RandomGenerator;
  * The node's single connection to Agora: one channel, the {@code Connect} stream with reconnect and backoff.
  * Right after {@code Hello} the connection sends a {@code Barrier}; connected means its {@code BarrierAck} has
  * arrived (R49, refines R1): authentication passed and Agora handled the Hello. Welcome is not awaited. Without the
- * ack within the deadline the stream is dropped and retried. A stream rejected with UNAUTHENTICATED/PERMISSION_DENIED
- * never becomes connected. All public methods are thread-safe.
+ * ack within the deadline the stream is dropped and retried. A stream rejected with UNAUTHENTICATED/PERMISSION_DENIED,
+ * or closed with ABORTED "replaced" (duplicate node id), never becomes connected. All public methods are thread-safe.
  */
 public final class AgoraConnection implements AutoCloseable {
 
@@ -44,6 +44,7 @@ public final class AgoraConnection implements AutoCloseable {
     static final Duration DEFAULT_DEADLINE = Duration.ofSeconds(5);
     static final Duration DEFAULT_HEARTBEAT = Duration.ofSeconds(10);
     static final Duration KEEPALIVE = Duration.ofSeconds(10);
+    static final int ON_READY_THRESHOLD = 4 * 1024 * 1024;
     static final int MAX_INBOUND_BYTES = 16 * 1024 * 1024;
     private static final Duration BACKOFF_BASE = Duration.ofSeconds(1);
     private static final Duration BACKOFF_MAX = Duration.ofSeconds(30);
@@ -53,7 +54,7 @@ public final class AgoraConnection implements AutoCloseable {
     private static final Metadata.Key<String> NODE_KEY = Metadata.Key.of("x-agora-node", Metadata.ASCII_STRING_MARSHALLER);
     private static final Metadata.Key<String> AUTH_KEY = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
 
-    private final NodeKind kind;
+    private final String nodeId;
     private final NodeStateSupplier state;
     private final ConnectionListener listener;
     private final ScheduledExecutorService scheduler;
@@ -78,14 +79,8 @@ public final class AgoraConnection implements AutoCloseable {
     private ScheduledFuture<?> heartbeatTask;          // guarded by lock
     private ScheduledFuture<?> reconnectTask;          // guarded by lock
 
-    public AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener,
-                           ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat) {
-        this(config, kind, state, listener, scheduler, deadline, heartbeat, buildChannel(config),
-                Clock.systemUTC(), RandomGenerator.getDefault(), false);
-    }
-
-    public AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener) {
-        this(config, kind, state, listener, Executors.newSingleThreadScheduledExecutor(r -> {
+    public AgoraConnection(NodeConfig config, NodeStateSupplier state, ConnectionListener listener) {
+        this(config, state, listener, Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "agora-connection");
             t.setDaemon(true);
             return t;
@@ -94,16 +89,16 @@ public final class AgoraConnection implements AutoCloseable {
     }
 
     /** Test hook (R24): own channel, clock and randomness. */
-    AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener,
+    AgoraConnection(NodeConfig config, NodeStateSupplier state, ConnectionListener listener,
                     ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat,
                     ManagedChannel channel, Clock clock, RandomGenerator random) {
-        this(config, kind, state, listener, scheduler, deadline, heartbeat, channel, clock, random, false);
+        this(config, state, listener, scheduler, deadline, heartbeat, channel, clock, random, false);
     }
 
-    private AgoraConnection(NodeConfig config, NodeKind kind, NodeStateSupplier state, ConnectionListener listener,
+    private AgoraConnection(NodeConfig config, NodeStateSupplier state, ConnectionListener listener,
                             ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat,
                             ManagedChannel channel, Clock clock, RandomGenerator random, boolean ownsScheduler) {
-        this.kind = kind;
+        this.nodeId = config.nodeId();
         this.state = state;
         this.listener = listener;
         this.scheduler = scheduler;
@@ -118,6 +113,7 @@ public final class AgoraConnection implements AutoCloseable {
 
     private static ManagedChannel buildChannel(NodeConfig config) {
         return NettyChannelBuilder.forTarget(config.address())
+                // shortcut: plaintext, the token is readable on the wire; Agora must only be reachable on a private network. Add TLS before nodes talk over shared networks.
                 .usePlaintext()
                 .keepAliveTime(KEEPALIVE.toSeconds(), TimeUnit.SECONDS)
                 .keepAliveWithoutCalls(true)
@@ -191,6 +187,19 @@ public final class AgoraConnection implements AutoCloseable {
         }
     }
 
+    /**
+     * Like {@link #send}, but returns false without sending while the stream is not ready (send buffer full).
+     * For fire-and-forget messages only; barriers, watches and replies must use {@link #send}, because a fresh
+     * stream is often not ready yet.
+     */
+    // shortcut: deliveries are dropped once 4 MiB are queued towards Agora, raise if healthy bursts get dropped
+    public boolean trySend(NodeMessage message) {
+        synchronized (lock) {
+            if (out instanceof ClientCallStreamObserver<?> c && !c.isReady()) return false;
+        }
+        return send(message);
+    }
+
     /** True once the {@code BarrierAck} for the barrier sent right after {@code Hello} has arrived (R49). */
     public boolean connected() {
         synchronized (lock) {
@@ -254,7 +263,7 @@ public final class AgoraConnection implements AutoCloseable {
         }
         StreamObserver<NodeMessage> stream = null;
         try {
-            stream = AgoraGrpc.newStub(channel).connect(in);
+            stream = AgoraGrpc.newStub(channel).withOnReadyThreshold(ON_READY_THRESHOLD).connect(in);
             synchronized (lock) {
                 if (gen != generation || stopped) {
                     cancel(stream);
@@ -330,9 +339,12 @@ public final class AgoraConnection implements AutoCloseable {
         }
     }
 
-    private void streamEnded(long gen, Status status) {
+    // package-private for tests
+    void streamEnded(long gen, Status status) {
         boolean fatal = status.getCode() == Status.Code.UNAUTHENTICATED
-                || status.getCode() == Status.Code.PERMISSION_DENIED;
+                || status.getCode() == Status.Code.PERMISSION_DENIED
+                // Agora closes the older session when another connection registers the same node id
+                || (status.getCode() == Status.Code.ABORTED && "replaced".equals(status.getDescription()));
         Duration delay = null;
         synchronized (lock) {
             if (gen != generation || stopped) return;
@@ -352,6 +364,10 @@ public final class AgoraConnection implements AutoCloseable {
                 delay = backoff(attempt++, random);
                 scheduleConnect(delay.toMillis());
             }
+        }
+        if (fatal && status.getCode() == Status.Code.ABORTED) {
+            LOG.severe("Agora closed this node's stream because another connection registered node id '"
+                    + nodeId + "' (ABORTED replaced). Not reconnecting: make PANTHEON_NODE_ID unique.");
         }
         try {
             if (fatal) listener.onFatal(status);

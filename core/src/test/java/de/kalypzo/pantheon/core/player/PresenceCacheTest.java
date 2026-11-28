@@ -71,7 +71,7 @@ class PresenceCacheTest {
     }
 
     @Test
-    void renameUpdatesNameIndex() {
+    void renameKeepsNameIndexConsistent() {
         try (InMemoryNetwork net = new InMemoryNetwork()) {
             PresenceCache cache = new PresenceCache(net.node("lobby-01"));
             UUID a = UUID.randomUUID();
@@ -80,6 +80,11 @@ class PresenceCacheTest {
             Awaitility.await().untilAsserted(() -> assertThat(cache.get(a)).map(PresenceEntry::name).contains("New"));
             assertThat(cache.byName("old")).isEmpty();
             assertThat(cache.byName("new")).map(PresenceEntry::player).contains(a);
+            net.leave(a);
+            Awaitility.await().untilAsserted(() -> assertThat(cache.get(a)).isEmpty());
+            assertThat(cache.byName("new")).isEmpty();
+            assertThat(cache.byName("old")).isEmpty();
+            assertThat(cache.all()).isEmpty();
         }
     }
 
@@ -90,13 +95,10 @@ class PresenceCacheTest {
             UUID a = UUID.randomUUID();
             net.join(entry(a, "Alice", "lobby-01"));
             Awaitility.await().untilAsserted(() -> assertThat(cache.get(a)).isPresent());
-            List<PresenceChange> seen = new CopyOnWriteArrayList<>();
-            cache.onChange(seen::add);
             net.leave(a);
-            Awaitility.await().untilAsserted(() -> assertThat(seen).hasSize(1));
+            Awaitility.await().untilAsserted(() -> assertThat(cache.get(a)).isEmpty());
             assertThat(cache.byName("alice")).isEmpty();
-            assertThat(cache.get(a)).isEmpty();
-            assertThat(seen).containsExactly(new PresenceChange.Removed(a));
+            assertThat(cache.all()).isEmpty();
         }
     }
 

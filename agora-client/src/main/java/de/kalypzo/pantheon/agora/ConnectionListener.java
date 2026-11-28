@@ -23,6 +23,6 @@ public interface ConnectionListener {
     /** The stream ended; the connection reconnects with backoff. */
     void onDisconnected(Status status);
 
-    /** UNAUTHENTICATED or PERMISSION_DENIED: no further reconnect. */
+    /** UNAUTHENTICATED, PERMISSION_DENIED or ABORTED "replaced": no further reconnect. */
     void onFatal(Status status);
 }

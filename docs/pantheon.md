@@ -54,6 +54,7 @@ Umgebungsvariablen:
 | `PANTHEON_BACKEND`       | `agora` (Default) oder `memory`. Bei `memory` laufen Daten, Presence und Nachrichten in einem Prozess (Tests, lokale Entwicklung), die drei Agora-Variablen entfallen. `PANTHEON_NODE_ID` hat dann den Default `local` |
 | `PANTHEON_LOGIN_TIMEOUT_MS` | Timeout für Laden und Login in Millisekunden, Default `5000` ([player.md §7](player.md#7-lebenszyklus)). Wer ihn über etwa 8 s setzt, erhöht `AGORA_TELEPORT_CONNECT_MS` in Agora mit, sonst endet ein Teleport mit `TIMEOUT`, obwohl der Wechsel noch klappen würde ([agora.md §4](agora.md#teleport)) |
 
+- Die Verbindung ist unverschlüsselt. Der Agora-Port darf nur im privaten Netz erreichbar sein.
 - Fehlt ein Wert oder lehnt Agora den Token ab (`UNAUTHENTICATED`), ist das ein Konfigurationsfehler: Pantheon
   startet nicht und meldet das im Log. Ist Agora nur nicht erreichbar, startet der Node normal und verbindet sich
   später ([agora.md §8](agora.md#8-wenn-agora-weg-ist)).
@@ -63,6 +64,8 @@ Umgebungsvariablen:
 - Meldet Agora zur Laufzeit bei einem einfachen Aufruf `UNAUTHENTICATED` oder `PERMISSION_DENIED` (etwa wegen eines
   widerrufenen Tokens), scheitern die betroffenen Futures mit `DataUnavailableException`. Das Plugin wird dafür nicht
   gestoppt.
+- Registriert eine andere Verbindung dieselbe `PANTHEON_NODE_ID`, schließt Agora den Stream des älteren Nodes mit
+  `ABORTED replaced`. Pantheon verbindet sich dann nicht neu (fatal, `SEVERE` im Log): die Node-ID muss eindeutig sein.
 - **Reihenfolge beim Deployment:** Agora vor Pantheon ausrollen. Pantheon braucht die Barriere des Dienstes für den
   Verbindungsaufbau, ein älteres Agora ohne sie kommt nicht über `CONNECTING` hinaus.
 - Das Velocity-Modul hängt nicht vom Modul `core` ab. Kick- und Ablehnungstexte dort sind feste Texte, weil Velocity

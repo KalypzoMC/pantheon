@@ -216,11 +216,40 @@ class DocWriterTest {
 
         OutboxEntry entry = outbox.entries.getFirst();
         outbox.remove(entry.idempotencyKey());
-        writer.outboxAcked(entry.idempotencyKey(), new ApplyResult(true, List.of()));
+        writer.outboxAcked(entry.idempotencyKey(), entry.docKey(), new ApplyResult(true, List.of()));
 
         assertThat(backend.calls).hasSize(2);
         backend.ack(1);
         assertThat(get(result).applied()).isTrue();
+    }
+
+    @Test
+    void rejectedPreRestartEntryReleasesWaitingConditional() {
+        String old = preRestartEntry(alice);
+        CompletableFuture<ApplyResult> result =
+                writer.writeConditional(alice, List.of(new FieldOp.Withdraw(COINS, 1)), List.of());
+        assertThat(backend.calls).isEmpty();                        // waits for the outbox
+
+        outbox.remove(old);                                         // what the drainer does on a rejection
+        writer.outboxRejected(old, Outbox.docKey(alice));
+
+        await().atMost(Duration.ofSeconds(1)).until(() -> backend.calls.size() == 1); // not after OUTBOX_WAIT
+        assertThat(backend.calls.getFirst().request().ops()).containsExactly(new FieldOp.Withdraw(COINS, 1));
+        assertThat(result).isNotDone();
+    }
+
+    @Test
+    void ackedPreRestartEntryReleasesLingeringBatch() {
+        String old = preRestartEntry(alice);
+        writer.write(alice, List.of(inc(COINS, 1)));                // lingers (OUTBOX_LINGER) behind the old entry
+        assertThat(backend.calls).isEmpty();
+
+        outbox.remove(old);
+        writer.outboxAcked(old, Outbox.docKey(alice), new ApplyResult(true, List.of())); // no rows of alice
+
+        await().atMost(Duration.ofSeconds(1)).until(() -> backend.calls.size() == 1); // not after the linger
+        assertThat(backend.calls.getFirst().request().ops()).containsExactly(inc(COINS, 1));
+        assertThat(outbox.entries).isEmpty();
     }
 
     @Test
@@ -238,7 +267,7 @@ class DocWriterTest {
         assertThat(entry.request()).isEqualTo(sent);
         assertThat(handle.view("economy")).containsEntry("coins", 105L);   // stays visible until the drainer acks
 
-        writer.outboxAcked(sent.idempotencyKey(), new ApplyResult(true, List.of(
+        writer.outboxAcked(sent.idempotencyKey(), entry.docKey(), new ApplyResult(true, List.of(
                 new Row(new de.kalypzo.pantheon.core.data.wire.PlayerRow(
                         ((PlayerDoc) alice).player(), "economy"), 3, Map.of("coins", 105L)))));
         assertThat(handle.pending()).isEmpty();
@@ -247,26 +276,91 @@ class DocWriterTest {
 
     @Test
     void laterOpsQueueBehindOutboxEntries() {
+        writer.outboxLinger = Duration.ofSeconds(1);
         writer.write(alice, List.of(inc(COINS, 1)));
         writer.write(alice, List.of(inc(COINS, 2)));
         writer.write(alice, List.of(set(TAG, "b")));
 
         backend.fail(0, new DataUnavailableException("down"));
+        writer.write(alice, List.of(inc(KILLS, 1)));                // joins the collecting batch
 
+        await().atMost(Duration.ofSeconds(5)).until(() -> outbox.entries.size() == 2);
         assertThat(outbox.entries).extracting(e -> e.request().ops()).containsExactly(
-                List.of(inc(COINS, 1)), List.of(inc(COINS, 2), set(TAG, "b")));
-        writer.write(alice, List.of(inc(KILLS, 1)));
-        assertThat(outbox.entries).hasSize(3);
-        assertThat(outbox.entries.getLast().request().ops()).containsExactly(inc(KILLS, 1));
+                List.of(inc(COINS, 1)), List.of(inc(COINS, 2), set(TAG, "b"), inc(KILLS, 1)));
         assertThat(backend.calls).hasSize(1);                       // nothing overtakes the outbox
         assertThat(outbox.entries).extracting(OutboxEntry::docKey).containsOnly(Outbox.docKey(alice));
 
         for (OutboxEntry e : List.copyOf(outbox.entries)) {
             outbox.remove(e.idempotencyKey());
-            writer.outboxAcked(e.idempotencyKey(), new ApplyResult(true, List.of()));
+            writer.outboxAcked(e.idempotencyKey(), e.docKey(), new ApplyResult(true, List.of()));
         }
         writer.write(alice, List.of(inc(KILLS, 1)));
         assertThat(backend.calls).hasSize(2);
+    }
+
+    @Test
+    void outboxedWritesMergeIntoOneEntry() {
+        writer.outboxLinger = Duration.ofSeconds(1);
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        assertThat(outbox.entries).hasSize(1);
+
+        for (int i = 0; i < 10; i++) writer.write(alice, List.of(inc(COINS, 1)));
+        assertThat(outbox.entries).hasSize(1);                      // collected until the linger ends
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> outbox.entries.size() > 1);
+        assertThat(outbox.entries).hasSize(2);
+        assertThat(outbox.entries.getLast().request().ops()).containsExactly(inc(COINS, 10));
+        assertThat(backend.calls).hasSize(1);
+    }
+
+    @Test
+    void fullLingeringBatchGoesToOutboxAtOnce() {
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        for (int i = 0; i < DocWriter.MAX_OPS / 2; i++) writer.write(alice, List.of(inc(COINS, 1), inc(KILLS, 1)));
+
+        assertThat(outbox.entries).hasSize(2);                      // MAX_OPS reached, no OUTBOX_LINGER wait
+        assertThat(outbox.entries.getLast().request().ops()).hasSize(DocWriter.MAX_OPS);
+        writer.write(alice, List.of(inc(COINS, 1)));
+        assertThat(outbox.entries).hasSize(2);                      // the next batch collects again
+    }
+
+    @Test
+    void flushMovesLingeringBatchToOutbox() throws Exception {
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        for (int i = 0; i < 10; i++) writer.write(alice, List.of(inc(COINS, 1)));
+        assertThat(outbox.entries).hasSize(1);
+
+        writer.flush(Duration.ofSeconds(10)).get(1, TimeUnit.SECONDS); // does not wait for OUTBOX_LINGER
+
+        assertThat(outbox.entries).extracting(e -> e.request().ops())
+                .containsExactly(List.of(inc(COINS, 1)), List.of(inc(COINS, 10)));
+    }
+
+    @Test
+    void conditionalClosesLingeringBatch() {
+        writer.write(alice, List.of(inc(COINS, 1)));
+        backend.fail(0, new DataUnavailableException("down"));
+        writer.write(alice, List.of(inc(COINS, 2)));
+        assertThat(outbox.entries).hasSize(1);                      // collecting
+
+        CompletableFuture<ApplyResult> result =
+                writer.writeConditional(alice, List.of(new FieldOp.Withdraw(COINS, 1)), List.of());
+
+        assertThat(outbox.entries).extracting(e -> e.request().ops())
+                .containsExactly(List.of(inc(COINS, 1)), List.of(inc(COINS, 2)));
+        assertThat(result).isNotDone();
+        writer.write(alice, List.of(inc(KILLS, 1)));                // behind the conditional, not in the outbox
+        assertThat(outbox.entries).hasSize(2);
+
+        for (OutboxEntry e : List.copyOf(outbox.entries)) {
+            outbox.remove(e.idempotencyKey());
+            writer.outboxAcked(e.idempotencyKey(), e.docKey(), new ApplyResult(true, List.of()));
+        }
+        assertThat(backend.calls).hasSize(2);
+        assertThat(backend.calls.get(1).request().ops()).containsExactly(new FieldOp.Withdraw(COINS, 1));
     }
 
     @Test
@@ -529,6 +623,13 @@ class DocWriterTest {
     private <T> CompletableFuture<T> forwarded(CompletableFuture<T> future, int transferIndex) {
         backend.forwardTransfer(transferIndex);
         return future;
+    }
+
+    /** An outbox entry written before a restart: this writer never issued its key. */
+    private String preRestartEntry(DocRef doc) {
+        String key = UUID.randomUUID().toString();
+        outbox.append(Outbox.docKey(doc), new WriteRequest(key, doc, List.of(inc(KILLS, 1)), List.of(), Instant.now()));
+        return key;
     }
 
     private static <T> T get(CompletableFuture<T> future) throws Exception {

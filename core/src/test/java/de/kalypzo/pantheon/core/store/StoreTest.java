@@ -9,6 +9,7 @@ import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.backend.NodeState;
 import de.kalypzo.pantheon.core.backend.memory.InMemoryNetwork;
 import de.kalypzo.pantheon.core.data.DocWriter;
+import de.kalypzo.pantheon.core.data.RowDiff;
 import de.kalypzo.pantheon.core.data.wire.CreateResult;
 import de.kalypzo.pantheon.core.data.wire.StoreDoc;
 import de.kalypzo.pantheon.core.data.wire.StoreRef;
@@ -37,6 +38,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -86,6 +90,12 @@ class StoreTest {
         final Outbox outbox;
         final DocWriter writer;
         final StoreRegistry registry;
+        /** Never inline: the cached store hands listeners over while holding its lock. */
+        final ExecutorService listeners = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "store-test-listeners");
+            t.setDaemon(true);
+            return t;
+        });
         final List<LogRecord> logs = new CopyOnWriteArrayList<>();
 
         Node(String id, java.util.function.UnaryOperator<Backend> wrap) {
@@ -107,7 +117,7 @@ class StoreTest {
             });
             outbox = Outbox.open(dir.resolve(id + "-outbox.db"), clock, log);
             writer = new DocWriter(backend, outbox, clock, Runnable::run, log);
-            registry = new StoreRegistry(backend, writer, Runnable::run, log);
+            registry = new StoreRegistry(backend, writer, listeners, log);
             backend.start(new NodeState() {
                 @Override
                 public Collection<UUID> heldPlayers() {
@@ -125,9 +135,15 @@ class StoreTest {
             return registry.store(LOBBY, name);
         }
 
+        /** Waits until every listener call handed over so far has run. */
+        void drainListeners() throws Exception {
+            listeners.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        }
+
         @Override
         public void close() {
             registry.close();
+            listeners.shutdownNow();
             outbox.close();
         }
     }
@@ -336,7 +352,25 @@ class StoreTest {
     }
 
     @Test
-    void unwatchWhenLastSubscriberGone() {
+    void listenersSeeOrderedValuesWhenDiffsRace() throws Exception {
+        // audit B7: own writes, acks and change events reach the cache on three threads, in no particular order
+        a.store("warps").create("d", d -> d.set(COINS, 12L)).join();
+        CachedStoreImpl cache = (CachedStoreImpl) a.store("warps").cached();
+        List<String> seen = new CopyOnWriteArrayList<>();
+        a.store("warps").onChange(COINS, (doc, before, after) -> seen.add(before + "->" + after));
+
+        cache.fire("d", List.of(new RowDiff("lobby", Map.of("coins", 11L), Map.of("coins", 12L))));
+        cache.fire("d", List.of(new RowDiff("lobby", Map.of("coins", 10L), Map.of("coins", 11L)))); // lost the race
+        a.drainListeners();
+        assertThat(seen).containsExactly("11->12");
+
+        // a delete reports the last value as before and the empty view as after
+        b.store("warps").delete("d").join();
+        await().untilAsserted(() -> assertThat(seen).containsExactly("11->12", "12->0"));
+    }
+
+    @Test
+    void unwatchWhenLastSubscriberGone() throws Exception {
         List<String> calls = new CopyOnWriteArrayList<>();
         Node n = new Node("n", real -> spy(real, Map.of("watchStore", () -> {
             calls.add("watch");
@@ -359,6 +393,7 @@ class StoreTest {
             assertThat(n.registry.watchedStores()).isEmpty();
             b.store("clans").create("c", d -> d.set(COINS, 1L)).join();
             b.store("clans").load("c").join();
+            n.drainListeners();
             assertThat(seen).isEmpty();
         } finally {
             n.close();
@@ -504,7 +539,7 @@ class StoreTest {
     }
 
     @Test
-    void onChangeBeforeIsBestEffortAndStaleEventsStayIgnored() {
+    void onChangeBeforeIsBestEffortAndStaleEventsStayIgnored() throws Exception {
         int old = StoreRegistry.knownLimit;
         StoreRegistry.knownLimit = 2;
         Backend[] holder = new Backend[1];
@@ -538,6 +573,7 @@ class StoreTest {
             bs.create("d3", d -> d.set(COINS, 3L)).join(); // evicts d1 (limit 2)
             bs.doc("d1").inc(COINS, 4);
             await().untilAsserted(() -> assertThat(seen).contains("d1:0->5"));
+            n.drainListeners();
             assertThat(seen).containsExactly("d1:0->1", "d2:0->2", "d3:0->3", "d1:0->5"); // duplicates did not refire
         } finally {
             StoreRegistry.knownLimit = old;
@@ -556,7 +592,7 @@ class StoreTest {
     }
 
     @Test
-    void delayedInitialLoadFiresNoListenersLikeTheInitialLoad() {
+    void delayedInitialLoadFiresNoListenersLikeTheInitialLoad() throws Exception {
         // deferred P-21 / final review M-8: the retry (or a reload) completing a failed initial load is the initial load
         b.store("warps").create("d1", d -> d.set(COINS, 1L)).join();
         b.store("warps").create("d2", d -> d.set(COINS, 2L)).join();
@@ -567,6 +603,7 @@ class StoreTest {
         assertThat(warps.all()).isEmpty();
         network.restore();
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(warps.all()).hasSize(2));
+        a.drainListeners();
         assertThat(seen).isEmpty();
         // later changes fire as usual
         b.store("warps").doc("d1").inc(COINS, 1);
@@ -579,6 +616,65 @@ class StoreTest {
         assertThat(a.registry.watchedStores()).hasSize(1);
         a.registry.release(warps);
         assertThat(a.registry.watchedStores()).isEmpty();
+    }
+
+    /** Runs {@code onSecond} right before the second {@code query} call after {@code calls} was reset. */
+    private static Backend deleteOnSecondQuery(Backend real, java.util.concurrent.atomic.AtomicInteger calls,
+            Runnable onSecond) {
+        return (Backend) Proxy.newProxyInstance(Backend.class.getClassLoader(), new Class<?>[] {Backend.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("query") && calls.incrementAndGet() == 2) onSecond.run();
+                    try {
+                        return method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
+    private void createWarps(int n) {
+        StoreRef ref = new StoreRef("lobby", "warps");
+        List<CompletableFuture<CreateResult>> creates = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            creates.add(b.backend.create("k" + i, new StoreDoc(ref, String.format("d%04d", i)), Map.of("coins", 1L)));
+        }
+        creates.forEach(CompletableFuture::join);
+    }
+
+    @Test
+    void deleteBetweenPagesDoesNotDropLiveDoc() {
+        createWarps(2500);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        Node n = new Node("pager", real -> deleteOnSecondQuery(real, calls, () -> b.store("warps").delete("d0000").join()));
+        try {
+            CachedStore warps = n.store("warps").cached();
+            assertThat(warps.all()).hasSize(2499);
+            assertThat(warps.get("d1000")).isPresent(); // shifted into the gap by the delete
+            assertThat(warps.get("d0000")).isEmpty();
+        } finally {
+            n.close();
+        }
+    }
+
+    @Test
+    void deleteBetweenPagesOfReloadFiresNoDeleteForLiveDoc() throws Exception {
+        createWarps(2500);
+        var calls = new java.util.concurrent.atomic.AtomicInteger(99);
+        Node n = new Node("pager2", real -> deleteOnSecondQuery(real, calls, () -> b.store("warps").delete("d0000").join()));
+        try {
+            List<String> seen = new CopyOnWriteArrayList<>();
+            n.store("warps").onChange(COINS, (d, before, after) -> seen.add(d.id() + ":" + before + "->" + after));
+            CachedStore warps = n.store("warps").cached();
+            assertThat(warps.all()).hasSize(2500);
+            calls.set(0);
+            ((CachedStoreImpl) warps).reload();
+            n.drainListeners();
+            assertThat(warps.get("d1000")).isPresent();
+            assertThat(seen).doesNotContain("d1000:1->0");
+            assertThat(seen).allMatch(x -> x.startsWith("d0000:"));
+        } finally {
+            n.close();
+        }
     }
 
     // ---------- final review I-1: own writes/creates/deletes of documents not (yet) in the cache ----------
@@ -617,7 +713,7 @@ class StoreTest {
     }
 
     @Test
-    void ownWriteToNewDocIsVisibleInCacheDuringOutage() {
+    void ownWriteToNewDocIsVisibleInCacheDuringOutage() throws Exception {
         CachedStore warps = a.store("warps").cached();
         List<String> seen = new CopyOnWriteArrayList<>();
         a.store("warps").onChange(COINS, (doc, before, after) -> seen.add(doc.id() + ":" + before + "->" + after));
@@ -627,6 +723,7 @@ class StoreTest {
 
         assertThat(warps.get("newwarp")).isPresent().get().satisfies(d -> assertThat(d.get(COINS)).isEqualTo(5L));
         assertThat(warps.all()).extracting(Doc::id).containsExactly("newwarp");
+        a.drainListeners();
         assertThat(seen).containsExactly("newwarp:0->5");
         warps.get("newwarp").orElseThrow().inc(COINS, 1);
         assertThat(warps.get("newwarp").orElseThrow().get(COINS)).isEqualTo(6L);

@@ -41,6 +41,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
@@ -505,8 +506,8 @@ class PlayerDataEngineTest {
         UUID p = UUID.randomUUID();
         a.load(p, "Steve");
         assertThat(calls).hasSize(1);
-        a.engine.release(p);
         gates.put("streamBarrier", () -> barrier);
+        a.engine.release(p);
 
         CompletableFuture<Doc> again = a.engine.load(p, "Steve", Duration.ofSeconds(5));
 
@@ -515,6 +516,67 @@ class PlayerDataEngineTest {
         barrier.complete(null);
         assertThat(get(again).get(PlayerFields.NAME)).isEqualTo("Steve");
         assertThat(calls).hasSize(2);
+    }
+
+    @Test
+    void releaseMarkIsDroppedAfterBarrier() throws Exception {
+        AtomicInteger barriers = new AtomicInteger();
+        Map<String, Supplier<CompletableFuture<?>>> gates = new ConcurrentHashMap<>();
+        gates.put("streamBarrier", () -> {
+            barriers.incrementAndGet();
+            return null;
+        });
+        Node a = node("a", Runnable::run, gates);
+        UUID p = UUID.randomUUID();
+        a.load(p, "Steve");
+        a.engine.release(p);
+        int afterRelease = barriers.get();
+
+        get(a.engine.load(p, "Steve", Duration.ofSeconds(5)));
+
+        assertThat(afterRelease).isEqualTo(1);
+        assertThat(barriers).hasValue(afterRelease); // the release barrier succeeded: no second wait
+    }
+
+    @Test
+    void staleBarrierDoesNotClearNewerReleaseMark() throws Exception {
+        List<CompletableFuture<Void>> barriers = new CopyOnWriteArrayList<>();
+        Map<String, Supplier<CompletableFuture<?>>> gates = new ConcurrentHashMap<>();
+        gates.put("streamBarrier", () -> {
+            CompletableFuture<Void> b = new CompletableFuture<>();
+            barriers.add(b);
+            return b;
+        });
+        Node a = node("a", Runnable::run, gates);
+        UUID p = UUID.randomUUID();
+        a.load(p, "Steve");
+        a.engine.release(p); // R1, barrier 0 gated
+        a.engine.load(p, "Steve", Duration.ofSeconds(5)); // takes the mark, waits on barrier 1
+        a.engine.release(p); // R2, barrier 2 gated
+        barriers.get(0).complete(null); // stale: must not clear R2's mark
+
+        CompletableFuture<Doc> again = a.engine.load(p, "Steve", Duration.ofSeconds(5));
+
+        assertThat(barriers).hasSize(4);
+        assertThat(again).isNotDone();
+    }
+
+    @Test
+    void releaseMarkSurvivesFailedBarrier() throws Exception {
+        AtomicInteger barriers = new AtomicInteger();
+        Map<String, Supplier<CompletableFuture<?>>> gates = new ConcurrentHashMap<>();
+        gates.put("streamBarrier", () -> {
+            if (barriers.incrementAndGet() == 1) return CompletableFuture.failedFuture(new IllegalStateException("x"));
+            return null;
+        });
+        Node a = node("a", Runnable::run, gates);
+        UUID p = UUID.randomUUID();
+        a.load(p, "Steve");
+        a.engine.release(p);
+
+        get(a.engine.load(p, "Steve", Duration.ofSeconds(5)));
+
+        assertThat(barriers).hasValue(2); // the mark stayed, the load waited for a new barrier
     }
 
     @Test
