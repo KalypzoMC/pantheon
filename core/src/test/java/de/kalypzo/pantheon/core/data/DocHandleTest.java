@@ -1,6 +1,7 @@
 package de.kalypzo.pantheon.core.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.kalypzo.pantheon.core.data.wire.DocChanged;
 import de.kalypzo.pantheon.core.data.wire.FieldOp;
@@ -29,6 +30,15 @@ class DocHandleTest {
 
     private static DocChanged event(String ns, long version, boolean deleted, Map<String, Object> data, String key) {
         return new DocChanged(new PlayerRow(PLAYER, ns), version, deleted, data, key);
+    }
+
+    @Test
+    void incOverflowOnCurrentValueIsRejected() {
+        handle.replaceAll(List.of(row("economy", 5, Map.of("coins", Long.MAX_VALUE - 1))));
+        assertThatThrownBy(() -> handle.addPending(List.of(new FieldOp.Inc(COINS, 5))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(handle.view("economy").get("coins")).isEqualTo(Long.MAX_VALUE - 1);
+        assertThat(handle.pending()).isEmpty();
     }
 
     @Test

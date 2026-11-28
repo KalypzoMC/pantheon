@@ -47,15 +47,20 @@ public final class DocHandle {
         }
     }
 
-    /** Adds ops unconditionally; they are visible immediately. Throws if an op is invalid; nothing changes then. */
+    /**
+     * Adds ops; they are visible immediately. Each op is applied in order to the current view of its namespace; if
+     * one does not apply, {@link IllegalArgumentException} is thrown and nothing changes.
+     */
     public List<RowDiff> addPending(List<FieldOp> ops) {
         synchronized (lock) {
             List<PendingOp> next = new ArrayList<>(pending);
+            Map<String, Map<String, Object>> after = new HashMap<>(views); // the new views, no replay of pending
             for (FieldOp op : ops) {
+                String ns = op.field().namespace();
+                after.put(ns, OpSemantics.apply(after.getOrDefault(ns, Map.of()), op));
                 next.add(new PendingOp(op, null));
             }
-            validate(ops);
-            return change(rows, next);
+            return change(rows, next, after);
         }
     }
 
@@ -214,6 +219,12 @@ public final class DocHandle {
 
     /** Commits the new state and returns the namespaces whose view changed. */
     private List<RowDiff> change(Map<String, State> nextRows, List<PendingOp> nextPending) {
+        return change(nextRows, nextPending, null);
+    }
+
+    /** As above; with {@code nextViews} given (all namespaces), the views are taken as they are, not replayed. */
+    private List<RowDiff> change(Map<String, State> nextRows, List<PendingOp> nextPending,
+                                 Map<String, Map<String, Object>> precomputed) {
         Set<String> namespaces = new LinkedHashSet<>(rows.keySet());
         namespaces.addAll(nextRows.keySet());
         for (PendingOp p : pending) namespaces.add(p.op().field().namespace());
@@ -223,7 +234,8 @@ public final class DocHandle {
         Map<String, Map<String, Object>> nextViews = new HashMap<>();
         for (String ns : namespaces) {
             Map<String, Object> before = views.getOrDefault(ns, Map.of());
-            Map<String, Object> after = view(nextRows, nextPending, ns);
+            Map<String, Object> after = precomputed != null
+                    ? precomputed.getOrDefault(ns, Map.of()) : view(nextRows, nextPending, ns);
             if (before.equals(after)) {
                 after = before; // keep the instance so unchanged views stay identical
             } else {
@@ -249,12 +261,6 @@ public final class DocHandle {
             }
         }
         return data;
-    }
-
-    private static void validate(List<FieldOp> ops) {
-        for (FieldOp op : ops) {
-            OpSemantics.apply(Map.of(), op); // throws IllegalArgumentException for an invalid op
-        }
     }
 
     private boolean belongs(RowRef r) {
