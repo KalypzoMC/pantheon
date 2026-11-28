@@ -247,9 +247,9 @@ public final class StoreRegistry implements AutoCloseable {
                 if (w == null || w.cache != cache) return;
                 if (--w.cacheRefs > 0) return;
                 w.cache = null;
-                cache.dispose();
                 releaseWatch(cache.ref);
             }
+            cache.dispose(); // outside lock: the cache reports changes under its lock and then takes this one
         }
     }
 

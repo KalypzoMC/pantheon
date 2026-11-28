@@ -57,6 +57,8 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
     private final Set<String> seenDeleteKeys = bounded();
     /** Version of the last delete event per recently deleted id; guarded by lock. */
     private final Map<String, Long> gone = boundedMap();
+    /** Per document and namespace the view last reported to listeners (as in {@code ChangeDispatcher}). */
+    private final Map<String, Map<String, Map<String, Object>>> reported = new HashMap<>(); // guarded by lock
 
     CachedStoreImpl(StoreRegistry registry, StoreRef ref) {
         super(registry, ref);
@@ -190,8 +192,8 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
             if (h == null) return;
             if (fire) diffs = h.replaceAll(List.of());
             registry.writer().release(new StoreDoc(ref, id));
+            fire(id, diffs); // also forgets what was reported for the document
         }
-        fire(id, diffs);
     }
 
     /** A change event of this store (stream order). */
@@ -266,6 +268,7 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
             DocHandle h = docs.get(id);
             if (h == null || !h.namespaces().isEmpty()) return;
             docs.remove(id);
+            reported.remove(id);
             registry.writer().release(new StoreDoc(ref, id));
         }
     }
@@ -335,9 +338,27 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
         };
     }
 
+    /**
+     * Reports a change of document {@code id} to the listeners. Diffs arrive from several threads (own writes, acks,
+     * change events) in no particular order, so {@code before} is the view last reported and {@code after} the view
+     * as it is now; listeners see the values in order. Runs under {@code lock}, so the hand-overs to the listener
+     * executor keep that order ({@code StoreRegistry} never calls into this cache while holding its own lock).
+     */
     void fire(String id, List<RowDiff> diffs) {
-        for (RowDiff diff : diffs) {
-            if (diff.namespace().equals(ref.namespace())) registry.fire(ref, id, diff.before(), diff.after());
+        synchronized (lock) {
+            if (disposed) return;
+            DocHandle h = docs.get(id);
+            String ns = ref.namespace();
+            for (RowDiff diff : diffs) {
+                if (!diff.namespace().equals(ns)) continue;
+                Map<String, Map<String, Object>> last = reported.computeIfAbsent(id, k -> new HashMap<>());
+                Map<String, Object> before = last.getOrDefault(ns, diff.before());
+                Map<String, Object> after = h == null ? Map.of() : h.view(ns);
+                if (before.equals(after)) continue;
+                last.put(ns, after);
+                registry.fire(ref, id, before, after);
+            }
+            if (h == null) reported.remove(id); // gone: nothing more to report
         }
     }
 
@@ -347,6 +368,7 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
             disposed = true;
             for (String id : docs.keySet()) registry.writer().release(new StoreDoc(ref, id));
             docs.clear();
+            reported.clear();
         }
     }
 }
