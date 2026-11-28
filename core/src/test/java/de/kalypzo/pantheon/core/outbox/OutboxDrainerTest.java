@@ -107,7 +107,23 @@ class OutboxDrainerTest {
     }
 
     @Test
-    void drainerReplaysInOrderAfterReconnect() {
+    void drainerReplaysEntriesOfOneDocInOrder() {
+        for (String tag : List.of("a", "b", "c")) {
+            outbox.append(Outbox.docKey(alice), new WriteRequest(UuidV7.next(clock).toString(), alice,
+                    List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, tag)), List.of(), clock.instant()));
+        }
+        assertThat(outbox.pendingByDoc().get(Outbox.docKey(alice))).hasSize(3);
+
+        CompletableFuture<Void> done = drainer.drain();
+        scheduler.runDue();
+
+        assertThat(done).isCompleted();
+        assertThat(outbox.pendingByDoc()).isEmpty();
+        assertThat(stored(alice, "economy")).containsEntry("coins", 103L).containsEntry("tag", "c");
+    }
+
+    @Test
+    void collectedOpsAreSentDirectlyOnceOutboxIsReplayed() {
         DocHandle handle = writer.acquire(alice);
         network.outage();
         writer.write(alice, List.of(new FieldOp.Inc(COINS, 1), new FieldOp.Set(TAG, "a")));

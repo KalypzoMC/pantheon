@@ -247,7 +247,7 @@ class DocWriterTest {
 
     @Test
     void laterOpsQueueBehindOutboxEntries() {
-        writer.outboxLinger = Duration.ofMillis(100);
+        writer.outboxLinger = Duration.ofSeconds(1);
         writer.write(alice, List.of(inc(COINS, 1)));
         writer.write(alice, List.of(inc(COINS, 2)));
         writer.write(alice, List.of(set(TAG, "b")));
@@ -271,7 +271,7 @@ class DocWriterTest {
 
     @Test
     void outboxedWritesMergeIntoOneEntry() {
-        writer.outboxLinger = Duration.ofMillis(300);
+        writer.outboxLinger = Duration.ofSeconds(1);
         writer.write(alice, List.of(inc(COINS, 1)));
         backend.fail(0, new DataUnavailableException("down"));
         assertThat(outbox.entries).hasSize(1);
