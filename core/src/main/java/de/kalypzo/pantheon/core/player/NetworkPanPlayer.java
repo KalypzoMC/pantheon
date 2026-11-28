@@ -76,7 +76,7 @@ public final class NetworkPanPlayer implements PanPlayer {
         this.presenceBackend = Objects.requireNonNull(presenceBackend, "presenceBackend");
         this.language = Objects.requireNonNull(language, "language");
         this.provider = Objects.requireNonNull(provider, "provider");
-            this.knownName = knownName;
+        this.knownName = knownName;
         this.nodeId = nodeId;
         this.audit = Objects.requireNonNull(audit, "audit");
         this.pointers = Pointers.builder()

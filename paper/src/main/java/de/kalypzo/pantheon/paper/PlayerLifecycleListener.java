@@ -10,7 +10,6 @@ import de.kalypzo.pantheon.data.Doc;
 import de.kalypzo.pantheon.data.DataUnavailableException;
 import de.kalypzo.pantheon.player.LocalPanPlayer;
 import de.kalypzo.pantheon.player.PanPlayer;
-import de.kalypzo.pantheon.player.PanPlayerFactory;
 import de.kalypzo.pantheon.player.PanPlayerLoadEvent;
 import de.kalypzo.pantheon.world.NetworkLocation;
 import java.time.Duration;
