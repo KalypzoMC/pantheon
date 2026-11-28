@@ -38,7 +38,8 @@ public final class CommandAudit {
         Optional<ResolvedCommand> resolved = resolver.resolve(label);
         String command = resolved.map(ResolvedCommand::name).orElseGet(() -> HiddenCommands.withoutNamespace(label));
         EntryBuilder b = new EntryBuilder(player, ACTION)
-                .with("line", line)
+                // security: an unknown label may be a mistyped password command (/lgoin pw), so never log its arguments
+                .with("line", resolved.isEmpty() ? label : line)
                 .with("command", command)
                 .with("cancelled", cancelled)
                 .with("unknown", resolved.isEmpty());

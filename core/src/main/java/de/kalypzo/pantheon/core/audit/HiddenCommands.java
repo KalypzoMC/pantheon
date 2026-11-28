@@ -1,8 +1,10 @@
 package de.kalypzo.pantheon.core.audit;
 
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -15,10 +17,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class HiddenCommands {
 
     public static final Set<String> DEFAULTS =
-            Set.of("login", "l", "register", "reg", "changepassword", "changepass");
+            Set.of("login", "l", "register", "reg", "changepassword", "changepass",
+                    "unregister", "unreg");
 
     private final CommandResolver resolver;
-    private final Set<Object> identities = ConcurrentHashMap.newKeySet();
+    // Weak: on Paper hide(Object) gets the Command (PaperAuditService.hideCommand, same object PaperCommandResolver
+    // returns). While registered, the CommandMap holds it strongly; only after deregistering (plugin disable) it drops.
+    // Only add/contains are used, no iteration, so the synchronized wrapper is enough.
+    private final Set<Object> identities = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     private final Set<String> labels = ConcurrentHashMap.newKeySet();
 
     public HiddenCommands(CommandResolver resolver) {
