@@ -209,6 +209,7 @@ public final class PlayerLifecycleListener implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        traces.endAll(uuid); // B17: a trace left over from an earlier session must not collect this session's entries
         Optional<Doc> profile = engine.profile(uuid);
         if (profile.isEmpty()) { // the pre-login guarantees the data; this must not happen
             log.severe("Player " + player.getName() + " (" + uuid + ") joined without loaded data; kicking");

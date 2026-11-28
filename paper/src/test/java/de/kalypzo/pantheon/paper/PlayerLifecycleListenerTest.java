@@ -104,6 +104,15 @@ class PlayerLifecycleListenerTest {
     }
 
     @Test
+    void joinEndsStaleTraces() {
+        PlayerMock player = new PlayerMock(server, "Notch");
+        runtime().traces().begin(player.getUniqueId()); // left over from an earlier session of this uuid
+        server.addPlayer(player);
+
+        assertThat(runtime().traces().active(player.getUniqueId())).isEmpty();
+    }
+
+    @Test
     void sessionDataIsPerHandleAndNullRemoves() {
         PlayerMock player = server.addPlayer("Notch");
         LocalPanPlayer local = runtime().localPlayers().get(player.getUniqueId()).orElseThrow();
