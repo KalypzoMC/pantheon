@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +26,8 @@ import org.jspecify.annotations.Nullable;
  * because the writer queues them behind it) are applied again on top. Other nodes' changes do not reach it.
  */
 public final class SnapshotDoc extends RemoteDocImpl implements Doc {
+
+    private static final Logger LOG = Logger.getLogger(SnapshotDoc.class.getName());
 
     private final DocView view;
     private volatile Map<String, Map<String, Object>> data; // per namespace, replaced as a whole
@@ -101,22 +105,30 @@ public final class SnapshotDoc extends RemoteDocImpl implements Doc {
     }
 
     private synchronized void done(long mark, @Nullable ApplyResult applied) {
-        if (applied != null) {
-            Map<String, Map<String, Object>> next = new HashMap<>(data);
-            for (Row row : applied.rows()) {
-                String ns = namespace(row);
-                Map<String, Object> rowData = row.data();
-                for (int i = (int) (mark - logStart); i < log.size(); i++) {
-                    FieldOp later = log.get(i);
-                    if (later.field().namespace().equals(ns)) rowData = OpSemantics.apply(rowData, later);
+        try {
+            if (applied != null) {
+                Map<String, Map<String, Object>> next = new HashMap<>(data);
+                for (Row row : applied.rows()) {
+                    String ns = namespace(row);
+                    Map<String, Object> rowData = row.data();
+                    for (int i = (int) (mark - logStart); i < log.size(); i++) {
+                        FieldOp later = log.get(i);
+                        if (!later.field().namespace().equals(ns)) continue;
+                        try {
+                            rowData = OpSemantics.apply(rowData, later);
+                        } catch (IllegalArgumentException e) { // as DocHandle.view: skip what no longer fits
+                            LOG.log(Level.WARNING, "Own op does not apply to the new state and is skipped: " + later, e);
+                        }
+                    }
+                    next.put(ns, rowData);
                 }
-                next.put(ns, rowData);
+                data = Map.copyOf(next);
             }
-            data = Map.copyOf(next);
-        }
-        if (--open == 0) {
-            logStart += log.size();
-            log.clear();
+        } finally {
+            if (--open == 0) {
+                logStart += log.size();
+                log.clear();
+            }
         }
     }
 
