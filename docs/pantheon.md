@@ -63,6 +63,8 @@ Umgebungsvariablen:
 - Meldet Agora zur Laufzeit bei einem einfachen Aufruf `UNAUTHENTICATED` oder `PERMISSION_DENIED` (etwa wegen eines
   widerrufenen Tokens), scheitern die betroffenen Futures mit `DataUnavailableException`. Das Plugin wird dafür nicht
   gestoppt.
+- Registriert eine andere Verbindung dieselbe `PANTHEON_NODE_ID`, schließt Agora den Stream des älteren Nodes mit
+  `ABORTED replaced`. Pantheon verbindet sich dann nicht neu (fatal, `SEVERE` im Log): die Node-ID muss eindeutig sein.
 - **Reihenfolge beim Deployment:** Agora vor Pantheon ausrollen. Pantheon braucht die Barriere des Dienstes für den
   Verbindungsaufbau, ein älteres Agora ohne sie kommt nicht über `CONNECTING` hinaus.
 - Das Velocity-Modul hängt nicht vom Modul `core` ab. Kick- und Ablehnungstexte dort sind feste Texte, weil Velocity

@@ -275,6 +275,41 @@ class AgoraConnectionTest {
     }
 
     @Test
+    void replacedIsFatalAndStopsReconnect() throws Exception {
+        conn(Duration.ofSeconds(5), Duration.ofSeconds(10)).start();
+        await().until(() -> connection.connected());
+        lastResponse.onError(Status.ABORTED.withDescription("replaced").asRuntimeException());
+        await().until(() -> !fatal.isEmpty());
+        assertThat(fatal.get(0).getCode()).isEqualTo(Status.Code.ABORTED);
+        Thread.sleep(1500); // would have reconnected after 1 s
+        assertThat(streams.get()).isEqualTo(1);
+        assertThat(connection.connected()).isFalse();
+    }
+
+    @Test
+    void replacedOnStaleStreamIsIgnored() throws Exception {
+        conn(Duration.ofSeconds(5), Duration.ofSeconds(10)).start();
+        await().until(() -> connection.connected());
+        lastResponse.onError(Status.UNAVAILABLE.asRuntimeException());
+        await().atMost(5, TimeUnit.SECONDS).until(() -> streams.get() >= 2 && connection.connected());
+        // the server call of the old stream is closed already, so deliver its late end directly (generation 1 is stale)
+        var m = AgoraConnection.class.getDeclaredMethod("streamEnded", long.class, Status.class);
+        m.setAccessible(true);
+        m.invoke(connection, 1L, Status.ABORTED.withDescription("replaced"));
+        assertThat(fatal).isEmpty();
+        assertThat(connection.connected()).isTrue();
+    }
+
+    @Test
+    void abortedWithOtherDescriptionReconnects() {
+        conn(Duration.ofSeconds(5), Duration.ofSeconds(10)).start();
+        await().until(() -> connection.connected());
+        lastResponse.onError(Status.ABORTED.withDescription("other").asRuntimeException());
+        await().atMost(5, TimeUnit.SECONDS).until(() -> streams.get() >= 2);
+        assertThat(fatal).isEmpty();
+    }
+
+    @Test
     void unaryCallsHaveDeadline() {
         unaryNeverAnswers = true;
         conn(Duration.ofMillis(200), Duration.ofSeconds(10));

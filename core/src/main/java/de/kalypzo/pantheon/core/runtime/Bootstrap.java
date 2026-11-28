@@ -130,7 +130,8 @@ public final class Bootstrap {
                 scheduler.shutdownNow();
                 writerCallbacks.shutdownNow();
                 return new BootstrapResult.ConfigError("Agora rejected node '" + nodeId
-                        + "' (FATAL: UNAUTHENTICATED or PERMISSION_DENIED): check " + BackendFactory.NODE_ID
+                        + "' (FATAL: UNAUTHENTICATED, PERMISSION_DENIED or replaced by another node with the same "
+                        + BackendFactory.NODE_ID + "): check " + BackendFactory.NODE_ID
                         + " and the token in PANTHEON_AGORA_TOKEN");
             }
             if (network.isPresent()) {

@@ -34,8 +34,8 @@ import java.util.random.RandomGenerator;
  * The node's single connection to Agora: one channel, the {@code Connect} stream with reconnect and backoff.
  * Right after {@code Hello} the connection sends a {@code Barrier}; connected means its {@code BarrierAck} has
  * arrived (R49, refines R1): authentication passed and Agora handled the Hello. Welcome is not awaited. Without the
- * ack within the deadline the stream is dropped and retried. A stream rejected with UNAUTHENTICATED/PERMISSION_DENIED
- * never becomes connected. All public methods are thread-safe.
+ * ack within the deadline the stream is dropped and retried. A stream rejected with UNAUTHENTICATED/PERMISSION_DENIED,
+ * or closed with ABORTED "replaced" (duplicate node id), never becomes connected. All public methods are thread-safe.
  */
 public final class AgoraConnection implements AutoCloseable {
 
@@ -54,6 +54,7 @@ public final class AgoraConnection implements AutoCloseable {
     private static final Metadata.Key<String> AUTH_KEY = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
 
     private final NodeKind kind;
+    private final String nodeId;
     private final NodeStateSupplier state;
     private final ConnectionListener listener;
     private final ScheduledExecutorService scheduler;
@@ -104,6 +105,7 @@ public final class AgoraConnection implements AutoCloseable {
                             ScheduledExecutorService scheduler, Duration deadline, Duration heartbeat,
                             ManagedChannel channel, Clock clock, RandomGenerator random, boolean ownsScheduler) {
         this.kind = kind;
+        this.nodeId = config.nodeId();
         this.state = state;
         this.listener = listener;
         this.scheduler = scheduler;
@@ -332,7 +334,9 @@ public final class AgoraConnection implements AutoCloseable {
 
     private void streamEnded(long gen, Status status) {
         boolean fatal = status.getCode() == Status.Code.UNAUTHENTICATED
-                || status.getCode() == Status.Code.PERMISSION_DENIED;
+                || status.getCode() == Status.Code.PERMISSION_DENIED
+                // Agora closes the older session when another connection registers the same node id
+                || (status.getCode() == Status.Code.ABORTED && "replaced".equals(status.getDescription()));
         Duration delay = null;
         synchronized (lock) {
             if (gen != generation || stopped) return;
@@ -347,6 +351,10 @@ public final class AgoraConnection implements AutoCloseable {
             }
             openedAt = null;
             if (fatal) {
+                if (status.getCode() == Status.Code.ABORTED) {
+                    LOG.severe("Agora closed this node's stream because another connection registered node id '"
+                            + nodeId + "' (ABORTED replaced). Not reconnecting: make PANTHEON_NODE_ID unique.");
+                }
                 stopped = true;
             } else {
                 delay = backoff(attempt++, random);
