@@ -6,6 +6,7 @@ import de.kalypzo.pantheon.core.backend.PresenceEntry;
 import de.kalypzo.pantheon.data.Subscription;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -36,11 +37,12 @@ public final class PresenceCache {
 
         void remove(UUID player) {
             PresenceEntry old = entries.remove(player);
+            // shortcut: duplicate names are not re-indexed on leave, names are unique per network; rebuild the index here if that ever changes
             if (old != null) names.remove(key(old.name()), player);
         }
     }
 
-    private volatile State state = new State(new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+    private volatile State state = State.of(List.of());
     private final Object writeLock = new Object();
 
     public PresenceCache(PresenceBackend backend) {
