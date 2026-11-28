@@ -743,9 +743,6 @@ public final class DocWriter {
             calls.getLast().add(op);
         }
 
-        void addRaw(List<FieldOp> ops, long call) {
-            for (FieldOp op : ops) addRaw(op, call);
-        }
     }
 
     private static final class Conditional extends Item {

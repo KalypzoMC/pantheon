@@ -150,11 +150,6 @@ public final class RecordCodec<R extends Record> implements FieldCodec<R> {
         throw new IllegalArgumentException("unsupported type " + t.getTypeName());
     }
 
-    /** Codec for the elements of SET and LIST fields. */
-    static FieldCodec<Object> element(Class<?> elementType) {
-        return codecFor(elementType);
-    }
-
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static @Nullable Object enumValue(Class<? extends Enum> c, String name) {
         try {
