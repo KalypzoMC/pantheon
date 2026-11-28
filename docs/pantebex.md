@@ -1,8 +1,5 @@
 # Pantebex
 
-> Status: **Entwurf.** Pantebex ist ein eigenes Projekt außerhalb dieses Repos. Hier steht, wie es Pantheon und
-> [Agora](agora.md) nutzt, damit beide Seiten zusammenpassen.
-
 Pantebex liefert Tebex-Bestellungen ohne das Tebex-Plugin aus. Ein kleiner Dienst nimmt die
 [Webhooks](https://docs.tebex.io/developers/webhooks/overview) von Tebex an, legt jede Bestellung in einem Store ab und
 schreibt sie in die Spielerdaten des Empfängers. Agora schickt diese Änderung sofort an den Server, auf dem der Spieler
@@ -37,7 +34,7 @@ Tebex ──webhook──▶ pantebex-service ──gRPC (agora-client)──▶
 
 ## 1. Projekt und Module
 
-Repo `pantebex`, Gradle, Java 21, zwei Module:
+Repo `KalypzoMC/pantheon-tebex` (öffentlich), Gradle, Java 25 wie Pantheon und Agora, zwei Module:
 
 | Modul             | Inhalt                                                                                   | Abhängigkeiten                         |
 |-------------------|------------------------------------------------------------------------------------------|----------------------------------------|
@@ -74,7 +71,7 @@ Ein Dokument pro Bestellung, Id = `transaction_id` (`tbx-…`).
 
 | Feld          | Typ     | Wer schreibt | Bedeutung                                                                 |
 |---------------|---------|--------------|---------------------------------------------------------------------------|
-| `raw`         | STRING  | Dienst       | Body des `payment.completed`-Webhooks, unverändert                        |
+| `raw`         | STRING  | Dienst       | Body des `payment.completed`-Webhooks, gekürzt auf das Nötigste (§3, Datensparsamkeit) |
 | `status`      | LONG    | Dienst       | Tebex-Status-Id: `1` Complete, `2` Refund, `3` Chargeback, … (Default `0`) |
 | `received_at` | INSTANT | Dienst       | Eingang des Webhooks                                                       |
 | `recipients`  | LIST&lt;STRING&gt; | Dienst | UUIDs der Empfänger, siehe `payment.completed` in §3. `Create` leitet den Typ aus dem Wert ab, deshalb LIST |
@@ -82,7 +79,7 @@ Ein Dokument pro Bestellung, Id = `transaction_id` (`tbx-…`).
 | `delivered`   | SET&lt;STRING&gt; | Plugin | Ausgelieferte Produkte, je Eintrag `<uuid>:<product_id>`                 |
 
 Das Plugin liest Produkte, Mengen und Variablen aus `raw` mit Gson, das Paper mitbringt. So muss der Dienst keine
-Records von Hand kodieren, und ein neues Tebex-Feld kommt ohne Schemaänderung an.
+Records von Hand kodieren. Ein weiteres Tebex-Feld braucht nur einen Eintrag in der Liste der behaltenen Felder (§3).
 
 ### Store `pantebex:delivery_attempts`
 
@@ -140,7 +137,7 @@ Tebex ─▶ prüfen ─▶ INSERT inbox (fsync) ─▶ 200
 - `new AgoraConnection(config, NodeKind.PAPER, …)` wird **nicht** gestartet. Es gibt also keinen Node-Stream, kein
   Hello und keine Presence. Der Dienst nutzt nur `connection.stub()` für einfache Aufrufe (`Create`, `Apply`, `Load`).
   `stub()` braucht keinen Stream. Im Agora-Server verlangt nur `ClaimPresence` einen offenen Stream, Daten-Aufrufe
-  nicht. Das ist aus dem Code gelesen, ein Smoke-Test bestätigt es (§10).
+  nicht. Das ist aus dem Code gelesen, `AgoraOrderWritesIT` bestätigt es.
 - Agora muss nicht erreichbar sein, damit Webhooks angenommen werden. Das übernimmt die Inbox (unten).
 
 ### Prüfung jedes Webhooks
@@ -148,13 +145,52 @@ Tebex ─▶ prüfen ─▶ INSERT inbox (fsync) ─▶ 200
 Das ist die Vertrauensgrenze. Was hier durchkommt, wird ausgeliefert.
 
 1. **IP:** Nur `18.209.80.3` und `54.87.231.232` (`PANTEBEX_IP_ALLOWLIST`, leer = aus). Andere IPs bekommen `404`.
-   Hinter einem Reverse-Proxy prüft der Proxy die IP, und die Liste bleibt leer.
+   Die IP kommt aus dem Header `PANTEBEX_IP_HEADER`, Default `CF-Connecting-IP` (Cloudflare). Ist die Variable leer,
+   zählt die Adresse der TCP-Verbindung. Einem Header kann man nur trauen, wenn der Dienst ausschließlich über
+   Cloudflare erreichbar ist, sonst setzt ihn jeder selbst. Der eigentliche Schutz ist deshalb die Signatur (Schritt 2).
 2. **Signatur:** `X-Signature` muss gleich `hex(HMAC-SHA256(key = TEBEX_WEBHOOK_SECRET, data = hex(SHA-256(rawBody))))`
    sein. Gehasht wird der rohe Body, verglichen mit `MessageDigest.isEqual`. Bei Abweichung kommt `403`, und nichts
    wird geschrieben.
 3. **JSON parsen.** Ist es ungültig, kommt `400`.
-4. **In die Inbox schreiben**, dann `200`. Scheitert das Schreiben (Platte voll, Datei gesperrt), kommt `503` mit
+4. **Typ prüfen** (Tabelle unten). `validation.webhook` bekommt sofort `200` mit `{"id": "<id des Webhooks>"}`,
+   nicht unterstützte Typen bekommen `200` und werden verworfen. Beides landet nicht in der Inbox.
+5. **Kürzen** (Datensparsamkeit, unten) und **in die Inbox schreiben**, dann `200`. Scheitert das Schreiben (Platte voll, Datei gesperrt), kommt `503` mit
    Fehler-Log. Das ist der einzige Fall, in dem eine geprüfte Bestellung abgelehnt wird.
+
+### Unterstützte Webhooks
+
+[Liste der Tebex-Typen](https://docs.tebex.io/developers/webhooks/overview). Bei `payment.*` ist `subject` das
+Zahlungsobjekt mit `transaction_id` und `status.id` (beim Refund im echten Store: `2`). `recurring-payment.*` und
+`basket.*` haben ein anderes `subject`.
+
+| Typ                                                                 | Was der Worker tut                                                                 |
+|---------------------------------------------------------------------|------------------------------------------------------------------------------------|
+| `validation.webhook`                                                | Nur die Antwort aus Schritt 4. Tebex schickt ihn beim Anlegen und beim Validieren des Endpoints |
+| `payment.completed`                                                 | Bestellung anlegen und eintragen, siehe unten                                      |
+| `payment.refunded`                                                  | `status` = `subject.status.id` setzen (im echten Store `2`), `tx` bei allen `recipients` aus `pending_orders` entfernen |
+| `payment.dispute.opened`, `payment.dispute.lost`                    | `status` = `3` (Chargeback) setzen, `tx` bei allen `recipients` aus `pending_orders` entfernen. Fest `3`, weil die Tebex-Doku für Disputes keinen Status zeigt und ein mitgeschicktes `1` die Auslieferung nicht stoppen würde |
+| `payment.dispute.won`                                               | `status` = `1` setzen, `tx` bei allen `recipients` wieder eintragen (wie Schritt 3 unten). Schon Ausgeliefertes entfernt der nächste Check |
+| `recurring-payment.ended`                                           | `tx` = `subject.last_payment.transaction_id`. Nur `tx` bei allen `recipients` aus `pending_orders` entfernen, `status` bleibt (die Zahlung selbst ist nicht zurückgebucht) |
+| alle anderen (`payment.declined`, `payment.dispute.closed`, `recurring-payment.started`, `.renewed`, `.cancellation.*`, `basket.*`, …) | Nichts, siehe Schritt 4 |
+
+Zurückgenommen wird in v1 nichts, auch nicht bei `payment.dispute.lost` oder `recurring-payment.ended`.
+
+### Datensparsamkeit
+
+Gespeichert wird nur, was Dienst und Plugin brauchen. Der Dienst kürzt den geprüften Body, **bevor** er in die Inbox
+kommt. Damit stehen E-Mail, IP, Namen, Adresse und Preise weder in der Inbox noch in Agora. Behalten werden:
+
+```
+id, type, date
+subject.transaction_id
+subject.status.id
+subject.customer.username.id
+subject.products[].id, .name, .quantity, .username.id, .variables
+subject.last_payment.transaction_id          (nur recurring-payment.*)
+```
+
+Alles andere fällt weg, auch `username.username` (der Minecraft-Name). Ein fehlendes Feld bleibt einfach weg.
+Pflichtfelder prüft erst der Worker.
 
 ### Inbox
 
@@ -168,7 +204,7 @@ CREATE TABLE inbox (
   webhook_id     TEXT    NOT NULL UNIQUE,   -- Tebex-id
   type           TEXT    NOT NULL,          -- payment.completed, payment.refunded, …
   transaction_id TEXT,                      -- für die Reihenfolge
-  body           TEXT    NOT NULL,          -- roher, geprüfter Body
+  body           TEXT    NOT NULL,          -- geprüfter, gekürzter Body
   received_at    INTEGER NOT NULL,
   state          TEXT    NOT NULL,          -- pending | done | dead
   attempts       INTEGER NOT NULL DEFAULT 0,
@@ -179,7 +215,9 @@ CREATE INDEX inbox_tx ON inbox (transaction_id);
 ```
 
 - **Duplikate:** Ein zweiter Webhook mit derselben `id` wird nicht eingefügt (`INSERT OR IGNORE`), die Antwort ist
-  trotzdem `200`.
+  trotzdem `200`. Tebex schickt aber auch dieselbe Zahlung mehrfach mit **verschiedenen** `id`s (im echten Store:
+  zweimal `payment.completed` für `tbx-42632626a28991-8173c7`, drei Minuten auseinander). Das fängt erst die
+  Verarbeitung ab (`Create` existiert schon, `claimed`/`delivered`, §7).
 - **Reihenfolge:** Ein Worker-Thread. Er nimmt den ältesten fälligen `pending`-Eintrag, aber nur, wenn es zur selben
   `transaction_id` keinen älteren offenen Eintrag gibt. Ausnahme: Ein offenes `payment.completed` geht immer vor allen
   anderen Typen derselben Transaktion, auch wenn es später ankam. Sonst würde ein Refund, der vor seiner Bestellung
@@ -205,7 +243,8 @@ CREATE INDEX inbox_tx ON inbox (transaction_id);
 
 Was der Worker für einen Eintrag tut:
 
-1. **Empfänger bestimmen.** Pro Produkt gilt `products[].username.id`, fehlt es, dann `customer.username.id`. Die Id
+1. **Empfänger bestimmen.** Pro Produkt gilt `products[].username.id`, fehlt es, dann `customer.username.id`. Tebex
+   schickt die Minecraft-UUID ohne Bindestriche (z. B. `"0f3c1d2e4a5b46c7889900aabbccddee"`, so im echten Webhook bestätigt). Sie
    wird als UUID gelesen, mit oder ohne Bindestriche. Mehrere Produkte können verschiedene Empfänger haben
    (Geschenke).
 2. **`Create pantebex:orders/<transaction_id>`** mit `raw`, `status`, `received_at` und `recipients`.
@@ -232,6 +271,7 @@ Warnung, und der Eintrag ist `done`. Ein weiterer Versuch würde nichts ändern.
 | `TEBEX_WEBHOOK_SECRET`   | Secret aus Tebex > Developers > Webhooks > Endpoints   |
 | `PANTEBEX_PORT`          | Default `8080`                                         |
 | `PANTEBEX_IP_ALLOWLIST`  | Default die beiden Tebex-IPs, leer = keine IP-Prüfung   |
+| `PANTEBEX_IP_HEADER`     | Header mit der Client-IP, Default `CF-Connecting-IP`, leer = Adresse der Verbindung |
 | `PANTEBEX_DATA_DIR`      | Verzeichnis der Inbox, Default `/data`, muss persistent sein |
 
 Fehlt `TEBEX_WEBHOOK_SECRET` oder eine Agora-Variable, oder ist
@@ -241,7 +281,10 @@ Fehlt `TEBEX_WEBHOOK_SECRET` oder eine Agora-Variable, oder ist
 
 ## 4. Das Plugin
 
-`pantebex-paper` hängt von Pantheon ab (`depend: [Pantheon]`). Es reagiert an zwei Stellen:
+`pantebex-paper` ist ein Paper-Plugin (`paper-plugin.yml`, erzeugt mit `de.eldoria.plugin-yml.paper`). Es hängt
+von Pantheon ab (`serverDependencies`: `Pantheon`, `load BEFORE`, `required`, `joinClasspath`) und nutzt die
+Folia-Scheduler (`foliaSupported = true`). Geloggt wird über den SLF4J-Logger von Paper (`getSLF4JLogger()`).
+Es reagiert an zwei Stellen:
 
 - `pantheon.players().onChange(PENDING_ORDERS, (player, before, after) -> check(player))`. Das läuft auf dem
   Main-Thread, nur für Spieler auf diesem Server ([player.md §6](player.md#auf-änderungen-reagieren)).
@@ -302,7 +345,7 @@ public final class PantebexOrderEvent extends Event implements Cancellable {
     public LocalPanPlayer player();
     public String transactionId();
     public List<OrderProduct> products();      // nur die noch offenen Produkte dieses Empfängers
-    public JsonObject raw();                    // der ganze Webhook
+    public JsonObject raw();                    // der gekürzte Webhook (§3, Datensparsamkeit)
 
     /** Ein Plugin hat das Produkt selbst ausgeliefert. Schreibt einen FULFILMENT-Versuch mit ctx. */
     public void fulfilment(Plugin plugin, long productId, Map<String, String> ctx);
@@ -323,7 +366,7 @@ public record OrderProduct(long id, String name, int quantity, Map<String, Strin
 > ohne `deliver.yml`-Eintrag gilt es als „hier nicht auslieferbar“ und wird bei jedem Check erneut angeboten, also bei
 > jedem Join, jedem Kauf und jedem doppelt zugestellten Webhook. Das Plugin liefert dann jedes Mal aus.
 > `pending_orders` und `pantebex:orders` sind intern: Kein Plugin reagiert selbst auf deren Änderungen, denn dieselbe
-> Bestellung kann dort mehrfach eingetragen werden (doppelter Webhook, `dispute.won`).
+> Bestellung kann dort mehrfach eingetragen werden (doppelter Webhook, `payment.dispute.won`).
 >
 > Damit ein Verstoß auffällt: Bietet ein Server dasselbe Produkt derselben Bestellung zum dritten Mal ohne `fulfilment`
 > an, loggt er eine Warnung mit allen registrierten Listenern von `PantebexOrderEvent`.
@@ -374,9 +417,10 @@ Produkte von `p` aus `raw`, für die `<p>:<product_id>` nicht in `delivered` ste
    bedingte Operationen dagegen nicht. Der Claim ist damit freigegeben, **bevor** die Actions laufen. Wechselt der
    Spieler während eines `delay` den Server, kann der neue Server die dort auslieferbaren Produkte sofort übernehmen.
 7. Für jedes `fulfilment(...)` einen `FULFILMENT`-Versuch schreiben.
-8. Auf dem Main-Thread (`pantheon.mainThread()`) für jedes hier ausgelieferte Produkt:
-   default-actions (wenn nicht übersprungen), dann product actions (wenn nicht übersprungen). `delay` plant den Rest
-   mit dem Bukkit-Scheduler ein. Für Produkte mit deliver.yml-Eintrag wird ein `FULFILMENT`-Versuch mit
+8. Für jedes hier ausgelieferte Produkt: default-actions (wenn nicht übersprungen), dann product actions (wenn nicht
+   übersprungen). Die Abfolge und `console` laufen auf dem `GlobalRegionScheduler`, `self`, `chat` und `title` auf dem
+   Entity-Scheduler des Spielers. `delay` plant den Rest mit `runDelayed` ein. Auf Paper landet beides auf dem
+   Main-Thread, auf Folia in der richtigen Region. Für Produkte mit deliver.yml-Eintrag wird ein `FULFILMENT`-Versuch mit
    `plugin = Pantebex` und `ctx {skippedActionCommon, skippedActionProduct}` geschrieben.
 9. Ist `offen(p)` jetzt leer, `pantheon.players().data(p).remove(PENDING_ORDERS, tx)`. Das klappt auch, wenn der
    Spieler schon weg ist. Sonst bleibt `tx` stehen, und auf diesem Server steht eine Info-Zeile im Log
@@ -475,16 +519,21 @@ Vom Auftraggeber:
 - **`delivery_attempts`** als eigener Store, ein Dokument pro Versuch, mit `product_id`. `ctx` ist eine
   `Map<String, String>`.
 - **Name des Stores** `pantebex:orders`.
+- **Rechte:** Agora kennt keine Rechte pro Namespace ([agora.md §9](agora.md#9-verbindungen-und-sicherheit)), der
+  Token des Dienstes darf also alles. Das ist vertretbar: Agora ist nicht exponiert, und der Dienst nimmt von außen
+  nur signierte `POST /tebex/webhook` an. Der Token verlässt den Dienst nie, er geht in keiner Antwort und in keinem Log
+  nach draußen. Abgreifen könnte ihn nur, wer den Host des Dienstes selbst übernimmt.
 
 Vorschläge in diesem Dokument (korrigierbar):
 
 - Name **Pantebex**, Module `pantebex-service` und `pantebex-paper`.
-- `raw` statt einzeln kodierter Produkte im Order-Dokument. Das Plugin parst mit Gson.
+- `raw` statt einzeln kodierter Produkte im Order-Dokument. Das Plugin parst mit Gson  (kommt mit paper-api).
+- `raw` und Inbox enthalten nur die Felder aus §3 „Datensparsamkeit“, keine Kundendaten (Vorgabe des Auftraggebers).
 - `claimed` (pro Empfänger) als Sperre und `delivered` (pro Empfänger und Produkt) als Erledigt-Marker im
   Order-Dokument, Garantie höchstens einmal pro Produkt. Ein hängender Claim nach einem Absturz wird von Hand gelöst.
 - „Hier auslieferbar“ heißt: `fulfilment` gerufen oder Eintrag unter `products`. `default-actions` allein zählen nicht.
-- Refund-Typen: `dispute.won` trägt nicht Ausgelieferte wieder ein, `recurring-payment.ended` entfernt nur den Eintrag
-  der letzten Zahlung.
+- Refund-Typen: `payment.dispute.won` trägt nicht Ausgelieferte wieder ein, `recurring-payment.ended` entfernt nur den
+  Eintrag der letzten Zahlung, `payment.dispute.closed` wird ignoriert (§3, Unterstützte Webhooks).
 - Zeilen desselben Produkts werden zusammengefasst.
 - Ein wartendes Produkt erzeugt keinen Versuch, nur eine Info-Zeile im Log, damit Lobby-Joins den Store nicht füllen.
 - Actions laufen einmal pro Produkt, `{quantity}` als Platzhalter.
@@ -498,17 +547,17 @@ Vorschläge in diesem Dokument (korrigierbar):
 - Backoff bis 5 min ohne Limit bei transienten Fehlern. Ein Refund vor seiner Bestellung wartet höchstens 7 Tage,
   `done` wird nach 30 Tagen gelöscht.
 - Warnung nach dem dritten Event ohne `fulfilment` für dasselbe Produkt, gezählt pro Server im Speicher.
+- **Daten-Aufrufe ohne Stream:** `Create`, `Apply` und `Load` laufen über einen nie gestarteten `AgoraConnection`,
+  bestätigt durch `AgoraOrderWritesIT`.
 
 ### Offen, vor dem Bau zu prüfen
 
-- **Format von `username.id`:** Die Tebex-Doku zeigt `"1234"`. Für Minecraft-Stores sollte das die UUID ohne
-  Bindestriche sein. Vor dem Bau einen Test-Webhook aus dem echten Store ansehen.
-- **Daten-Aufrufe ohne Stream:** Aus dem Agora-Code gelesen, noch nicht ausgeführt. Ein Smoke-Test `Create` + `Apply`
-  mit einem nie gestarteten `AgoraConnection` bestätigt es.
 - **Abo-Verlängerungen:** Ob Tebex bei `recurring-payment.renewed` zusätzlich ein `payment.completed` schickt, sagt
-  die Doku nicht. v1 liefert nur bei `payment.completed` aus.
-- **Rechte:** Agora kennt keine Rechte pro Namespace ([agora.md §9](agora.md#9-verbindungen-und-sicherheit)). Der Token
-  des Dienstes darf also alles. Fällt er in fremde Hände, kann man damit beliebige Daten schreiben.
+  die Doku nicht. v1 liefert nur bei `payment.completed` aus. Ebenso fehlt noch ein echter `recurring-payment.*`-Body:
+  Die Doku zeigt `last_payment` nur als Platzhalter `<Payment Subject>`, `last_payment.transaction_id` ist also
+  abgeleitet. Fehlt das Feld, wird der Eintrag `dead` (Fehler-Log) und fällt so auf.
+- **Form der Dispute-Webhooks:** Die Tebex-Doku zeigt für `payment.dispute.*` kein Beispiel. Angenommen ist das
+  Zahlungsobjekt mit `transaction_id` wie bei `payment.refunded`. Fehlt sie, wird der Eintrag `dead`.
 
 ### Bewusst nicht in v1
 
