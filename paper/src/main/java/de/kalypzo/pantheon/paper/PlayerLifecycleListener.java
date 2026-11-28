@@ -48,7 +48,8 @@ import org.bukkit.plugin.PluginManager;
  *       the login timeout + 1 s (R29). Denied: {@code disallow(KICK_OTHER, DATA_UNAVAILABLE)} in the default
  *       language, never empty data. Allowed: {@link PanPlayerLoadEvent} (async). A later listener refusing the
  *       pre-login ({@code MONITOR}) or the {@code PlayerLoginEvent} ({@code MONITOR}) releases at once; a client that
- *       never joins is released after 30 s by the coordinator.
+ *       never joins is released after the join grace (5 minutes by default,
+ *       {@code LoginCoordinator.DEFAULT_JOIN_GRACE}) by the coordinator.
  *   <li>{@code PlayerJoinEvent} ({@code LOWEST}): the {@link LocalPanPlayerImpl} goes into {@link LocalPlayers}, the
  *       coordinator stops the join timer. Without a profile (must not happen): kick with {@code DATA_UNAVAILABLE} and
  *       an ERROR.
