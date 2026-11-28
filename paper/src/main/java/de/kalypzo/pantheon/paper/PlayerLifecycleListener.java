@@ -100,6 +100,11 @@ public final class PlayerLifecycleListener implements Listener {
     public CompletableFuture<Optional<NetworkLocation>> resolveLocation(UUID uuid) {
         Optional<LocalPanPlayerImpl> local = players.get(uuid);
         if (local.isEmpty()) return CompletableFuture.completedFuture(Optional.empty());
+        try {
+            local.get().bukkit(); // throws once the player quit in the meantime
+        } catch (RuntimeException e) {
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
         return local.get().location().thenApply(Optional::of);
     }
 
