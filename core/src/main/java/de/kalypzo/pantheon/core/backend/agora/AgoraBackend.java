@@ -108,7 +108,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <ul>
  *   <li>Unary calls carry the connection's 5 s deadline. Without a connection they fail at once with
- *       {@link DataUnavailableException}, without waiting for the deadline. Status mapping: {@code UNAVAILABLE},
+ *       {@link DataUnavailableException}, without waiting for the deadline. They are started on a call thread of
+ *       this backend, in call order, so the caller (often the server thread) only hands them on. Status mapping: {@code UNAVAILABLE},
  *       {@code DEADLINE_EXCEEDED} and other server-side failures → {@link DataUnavailableException};
  *       {@code ALREADY_EXISTS} → {@link DuplicateValueException} (index = description); {@code INVALID_ARGUMENT},
  *       {@code OUT_OF_RANGE} → {@link IllegalArgumentException}; {@code FAILED_PRECONDITION}, {@code UNIMPLEMENTED}
@@ -149,6 +150,7 @@ public final class AgoraBackend implements Backend {
     private final String nodeId;
     private final AgoraConnection connection;
     private final ExecutorService events;
+    private final ExecutorService calls; // starts unary calls; the start costs ~60 µs the caller should not pay
     private final List<Consumer<DocChanged>> docListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<PresenceChange>> presenceListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<ConnectionState>> stateListeners = new CopyOnWriteArrayList<>();
@@ -167,11 +169,8 @@ public final class AgoraBackend implements Backend {
 
     public AgoraBackend(NodeConfig config) {
         this.nodeId = config.nodeId();
-        this.events = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "pantheon-agora-events-" + nodeId);
-            t.setDaemon(true);
-            return t;
-        });
+        this.events = Executors.newSingleThreadExecutor(daemon("pantheon-agora-events-" + nodeId));
+        this.calls = Executors.newSingleThreadExecutor(daemon("pantheon-agora-calls-" + nodeId));
         this.connection = new AgoraConnection(config, new StateSupplier(), new Listener());
     }
 
@@ -217,6 +216,7 @@ public final class AgoraBackend implements Backend {
             setState(ConnectionState.DISCONNECTED);
         }
         events.shutdown();
+        calls.shutdown(); // calls queued before the close still run and fail on the closed channel
     }
 
     @Override
@@ -542,13 +542,23 @@ public final class AgoraBackend implements Backend {
         if (!connection.connected()) {
             return CompletableFuture.failedFuture(new DataUnavailableException("node " + nodeId + " is not connected"));
         }
+        CompletableFuture<T> result = new CompletableFuture<>();
+        try {
+            calls.execute(() -> start(call, map, result));
+        } catch (RejectedExecutionException e) {
+            return CompletableFuture.failedFuture(new DataUnavailableException("node " + nodeId + " is closed"));
+        }
+        return result;
+    }
+
+    private <R, T> void start(Call<R> call, Function<R, T> map, CompletableFuture<T> result) {
         ListenableFuture<R> f;
         try {
             f = call.start();
-        } catch (RuntimeException e) {
-            return CompletableFuture.failedFuture(map(e));
+        } catch (Throwable e) { // also an Error: on this thread it would leave the future open forever
+            result.completeExceptionally(map(e));
+            return;
         }
-        CompletableFuture<T> result = new CompletableFuture<>();
         f.addListener(() -> {
             try {
                 result.complete(map.apply(f.get()));
@@ -561,7 +571,14 @@ public final class AgoraBackend implements Backend {
                 result.completeExceptionally(map(e));
             }
         }, MoreExecutors.directExecutor());
-        return result;
+    }
+
+    private static java.util.concurrent.ThreadFactory daemon(String name) {
+        return r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        };
     }
 
     /** Status → port exception (see the class comment). Exceptions that carry no gRPC status pass unchanged. */
