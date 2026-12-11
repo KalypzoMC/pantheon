@@ -38,7 +38,7 @@ Voraussetzungen: Java 25, Paper 26.3 bzw. Velocity 4.3.
 ### Server
 
 1. `pantheon-paper-<version>.jar` (und für den Proxy `pantheon-velocity-<version>.jar`) aus den
-   [Releases](https://github.com/KalypzoSolutions/pantheon/releases) in den `plugins`-Ordner legen.
+   [Releases](https://github.com/KalypzoMC/pantheon/releases) in den `plugins`-Ordner legen.
 2. Verbindung zu Agora über Umgebungsvariablen oder `plugins/Pantheon/config.yml` setzen:
 
    | Variable                 | `config.yml`    | Bedeutung                                         |
@@ -53,7 +53,7 @@ Voraussetzungen: Java 25, Paper 26.3 bzw. Velocity 4.3.
 ### Plugin-Abhängigkeit
 
 Die API liegt auf Maven Central. Zur Laufzeit stellt das Pantheon-Plugin sie bereit, deshalb nur zum Kompilieren
-einbinden. Aktuelle Version: siehe [Releases](https://github.com/KalypzoSolutions/pantheon/releases).
+einbinden. Aktuelle Version: siehe [Releases](https://github.com/KalypzoMC/pantheon/releases).
 
 **Gradle (Kotlin DSL)**
 
