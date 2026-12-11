@@ -1,6 +1,8 @@
 package de.kalypzo.pantheon.core.runtime;
 
+import de.kalypzo.pantheon.agora.ConfigFile;
 import de.kalypzo.pantheon.agora.NodeConfig;
+import de.kalypzo.pantheon.agora.NodeConfigException;
 import de.kalypzo.pantheon.core.backend.Backend;
 import de.kalypzo.pantheon.core.backend.BackendFactory;
 import de.kalypzo.pantheon.core.backend.ConnectionState;
@@ -34,7 +36,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Builds the core graph of a node from the environment (R11, E12) and starts the backend with the
+ * Builds the core graph of a node from the environment or, if it sets no {@code PANTHEON_*} variable, from
+ * {@code <dataFolder>/config.yml} ({@link ConfigFile}; R11, E12) and starts the backend with the
  * {@link ReconnectSync} as its {@code NodeState}:
  * <ol>
  *   <li>{@code PANTHEON_LOGIN_TIMEOUT_MS} (default 5000) and the backend ({@link BackendFactory}: {@code agora}, the
@@ -87,6 +90,14 @@ public final class Bootstrap {
         Objects.requireNonNull(firstConnectWait, "firstConnectWait");
         Objects.requireNonNull(listenerExecutor, "listenerExecutor");
         Objects.requireNonNull(log, "log");
+
+        log.info("Pantheon reads its configuration from " + (ConfigFile.usesEnvironment(env)
+                ? "the PANTHEON_* environment variables" : dataFolder.resolve(ConfigFile.NAME)));
+        try {
+            env = ConfigFile.resolve(env, dataFolder);
+        } catch (NodeConfigException e) {
+            return new BootstrapResult.ConfigError(e.getMessage());
+        }
 
         Duration loginTimeout;
         try {

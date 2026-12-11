@@ -10,6 +10,11 @@ dependencies {
     implementation(libs.grpc.netty.shaded)
     implementation(libs.grpc.stub)
     implementation(libs.grpc.protobuf)
+    implementation(libs.jshepherd.core) // config.yml, the second source besides the environment
+    implementation(libs.jshepherd.yaml) {
+        exclude(group = "org.yaml") // the jar bundles its own relocated SnakeYAML
+        exclude(group = "com.google.auto.service")
+    }
     compileOnly(libs.jspecify)
 
     testImplementation(platform(libs.junit.bom))

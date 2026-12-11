@@ -15,6 +15,7 @@ tasks {
         relocate("io.grpc", "$prefix.grpc") { exclude("io.grpc.netty.shaded.**") }
         relocate("com.google.protobuf", "$prefix.protobuf")
         relocate("com.google.common", "$prefix.guava")
+        relocate("de.bsommerfeld", "$prefix.bsommerfeld") // jshepherd (config.yml), with its bundled SnakeYAML
         // P-01: every other transitive library too, so no other plugin can load (or clash with) Pantheon's copies
         for (pkg in listOf(
             "com.google.api", "com.google.apps", "com.google.cloud", "com.google.errorprone", "com.google.geo",

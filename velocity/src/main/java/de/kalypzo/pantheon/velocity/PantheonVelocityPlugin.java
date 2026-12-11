@@ -11,6 +11,7 @@ import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
@@ -21,6 +22,7 @@ import de.kalypzo.agora.proto.v1.NodeMessage;
 import de.kalypzo.agora.proto.v1.ServiceMessage;
 import de.kalypzo.agora.proto.v1.Welcome;
 import de.kalypzo.pantheon.agora.AgoraConnection;
+import de.kalypzo.pantheon.agora.ConfigFile;
 import de.kalypzo.pantheon.agora.ConnectionListener;
 import de.kalypzo.pantheon.agora.NodeConfig;
 import de.kalypzo.pantheon.agora.NodeConfigException;
@@ -30,9 +32,11 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
 import org.slf4j.Logger;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Collection;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -44,6 +48,7 @@ public final class PantheonVelocityPlugin {
 
     private final ProxyServer server;
     private final Logger logger;
+    private final Path dataDirectory;
 
     /** True once Agora is not usable for good (bad config or UNAUTHENTICATED): all logins are denied. */
     private final AtomicBoolean unavailable = new AtomicBoolean();
@@ -51,16 +56,20 @@ public final class PantheonVelocityPlugin {
     private volatile ProxyPresenceReporter reporter;
 
     @Inject
-    public PantheonVelocityPlugin(ProxyServer server, Logger logger) {
+    public PantheonVelocityPlugin(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
         this.server = server;
         this.logger = logger;
+        this.dataDirectory = dataDirectory;
     }
 
     @Subscribe
     public void onInit(ProxyInitializeEvent event) {
         NodeConfig config;
         try {
-            config = NodeConfig.fromEnv(System.getenv());
+            Map<String, String> env = System.getenv();
+            logger.info("Pantheon reads its configuration from {}", ConfigFile.usesEnvironment(env)
+                    ? "the PANTHEON_* environment variables" : dataDirectory.resolve(ConfigFile.NAME));
+            config = NodeConfig.fromEnv(ConfigFile.resolve(env, dataDirectory));
         } catch (NodeConfigException e) {
             logger.error("Pantheon is not configured, all logins will be denied: {}", e.getMessage());
             unavailable.set(true);

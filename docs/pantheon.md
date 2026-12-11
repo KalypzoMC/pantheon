@@ -43,16 +43,25 @@ Im Vordergrund steht configure-by-code. Die Config kann mit `pantheon.config().`
 #### Agora-Verbindung
 Ausnahme von configure-by-code: Die Verbindung zu [Agora](agora.md) gehört dem Node, nicht dem Plugin. Alle Plugins
 auf einem Server teilen sich einen Kanal ([agora.md §9](agora.md#9-verbindungen-und-sicherheit)), und der Token ist ein
-Secret, das nicht im Plugin-Code oder im Jar landen darf. Pantheon liest die Werte deshalb beim Start aus
-Umgebungsvariablen:
+Secret, das nicht im Plugin-Code oder im Jar landen darf. Pantheon liest die Werte deshalb beim Start aus einer von
+zwei Quellen, auf Paper und Velocity gleich:
 
-| Variable                 | Bedeutung                                                                  |
-|--------------------------|----------------------------------------------------------------------------|
-| `PANTHEON_AGORA_ADDRESS` | Adresse des Dienstes, z. B. `agora:9090`                                    |
-| `PANTHEON_NODE_ID`       | Eindeutiger Node-Name, gleich dem Namen in der Server-Liste der Proxys      |
-| `PANTHEON_AGORA_TOKEN`   | Token dieses Nodes, wird bei jedem Aufruf mitgeschickt und von Agora geprüft |
-| `PANTHEON_BACKEND`       | `agora` (Default) oder `memory`. Bei `memory` laufen Daten, Presence und Nachrichten in einem Prozess (Tests, lokale Entwicklung), die drei Agora-Variablen entfallen. `PANTHEON_NODE_ID` hat dann den Default `local` |
-| `PANTHEON_LOGIN_TIMEOUT_MS` | Timeout für Laden und Login in Millisekunden, Default `5000` ([player.md §7](player.md#7-lebenszyklus)). Wer ihn über etwa 8 s setzt, erhöht `AGORA_TELEPORT_CONNECT_MS` in Agora mit, sonst endet ein Teleport mit `TIMEOUT`, obwohl der Wechsel noch klappen würde ([agora.md §4](agora.md#teleport)) |
+1. **Umgebungsvariablen.** Hat mindestens eine `PANTHEON_*`-Variable einen nicht leeren Wert, gelten nur die
+   Umgebungsvariablen. Die Config-Datei wird dann nicht gelesen und nicht angelegt.
+2. **`config.yml`** im Datenordner des Plugins (Paper: `plugins/Pantheon/config.yml`, Velocity:
+   `plugins/pantheon/config.yml`), sonst. Fehlt sie, legt Pantheon sie mit kommentierten Defaults an und startet
+   nicht, bis Adresse, Node-ID und Token eingetragen sind. Ist sie kaputt (YAML-Syntax, Text statt Zahl), startet
+   Pantheon nicht. Die Bibliothek legt eine Kopie als `config.yml.bak` ab, die Meldung nennt den Pfad.
+
+Das Log nennt beim Start die gewählte Quelle. Die Velocity-Seite nutzt nur Adresse, Node-ID und Token.
+
+| Variable                 | Schlüssel in `config.yml` | Bedeutung                                                    |
+|--------------------------|---------------------------|--------------------------------------------------------------|
+| `PANTHEON_AGORA_ADDRESS` | `agora-address`    | Adresse des Dienstes, z. B. `agora:9090`                                    |
+| `PANTHEON_NODE_ID`       | `node-id`          | Eindeutiger Node-Name, gleich dem Namen in der Server-Liste der Proxys      |
+| `PANTHEON_AGORA_TOKEN`   | `agora-token`      | Token dieses Nodes, wird bei jedem Aufruf mitgeschickt und von Agora geprüft. In der Datei liegt er im Klartext: Dateirechte entsprechend setzen |
+| `PANTHEON_BACKEND`       | `backend`          | `agora` (Default) oder `memory`. Bei `memory` laufen Daten, Presence und Nachrichten in einem Prozess (Tests, lokale Entwicklung), die drei Agora-Variablen entfallen. `PANTHEON_NODE_ID` hat dann den Default `local` |
+| `PANTHEON_LOGIN_TIMEOUT_MS` | `login-timeout-ms` | Timeout für Laden und Login in Millisekunden, Default `5000` ([player.md §7](player.md#7-lebenszyklus)). Wer ihn über etwa 8 s setzt, erhöht `AGORA_TELEPORT_CONNECT_MS` in Agora mit, sonst endet ein Teleport mit `TIMEOUT`, obwohl der Wechsel noch klappen würde ([agora.md §4](agora.md#teleport)) |
 
 - Die Verbindung ist unverschlüsselt. Der Agora-Port darf nur im privaten Netz erreichbar sein.
 - Fehlt ein Wert oder lehnt Agora den Token ab (`UNAUTHENTICATED`), ist das ein Konfigurationsfehler: Pantheon
