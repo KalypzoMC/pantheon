@@ -59,7 +59,7 @@ Das Log nennt beim Start die gewählte Quelle. Die Velocity-Seite nutzt nur Adre
 |--------------------------|---------------------------|--------------------------------------------------------------|
 | `PANTHEON_AGORA_ADDRESS` | `agora-address`    | Adresse des Dienstes, z. B. `agora:9090`                                    |
 | `PANTHEON_NODE_ID`       | `node-id`          | Eindeutiger Node-Name, gleich dem Namen in der Server-Liste der Proxys      |
-| `PANTHEON_AGORA_TOKEN`   | `agora-token`      | Token dieses Nodes, wird bei jedem Aufruf mitgeschickt und von Agora geprüft. In der Datei liegt er im Klartext: Dateirechte entsprechend setzen |
+| `PANTHEON_AGORA_TOKEN`   | `agora-token`      | Token dieses Nodes, wird bei jedem Aufruf mitgeschickt und von Agora geprüft. In der Datei liegt er im Klartext: Dateirechte entsprechend setzen. Bei dynamisch erzeugten Servern (SimpleCloud, Pterodactyl) teilen sich alle Server eines Musters einen Token (`proxy-*=...` in Agora); `PANTHEON_NODE_ID` ist dann der Servicename |
 | `PANTHEON_BACKEND`       | `backend`          | `agora` (Default) oder `memory`. Bei `memory` laufen Daten, Presence und Nachrichten in einem Prozess (Tests, lokale Entwicklung), die drei Agora-Variablen entfallen. `PANTHEON_NODE_ID` hat dann den Default `local` |
 | `PANTHEON_LOGIN_TIMEOUT_MS` | `login-timeout-ms` | Timeout für Laden und Login in Millisekunden, Default `5000` ([player.md §7](player.md#7-lebenszyklus)). Wer ihn über etwa 8 s setzt, erhöht `AGORA_TELEPORT_CONNECT_MS` in Agora mit, sonst endet ein Teleport mit `TIMEOUT`, obwohl der Wechsel noch klappen würde ([agora.md §4](agora.md#teleport)) |
 
