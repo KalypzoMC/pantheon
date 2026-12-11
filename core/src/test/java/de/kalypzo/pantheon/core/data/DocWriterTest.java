@@ -1,6 +1,7 @@
 package de.kalypzo.pantheon.core.data;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.awaitility.Awaitility.await;
 
 import de.kalypzo.pantheon.core.backend.ConnectionState;
@@ -140,6 +141,24 @@ class DocWriterTest {
         backend.forward(1);
         assertThat(handle.pending()).isEmpty();
         assertThat(handle.view("economy")).containsEntry("coins", 103L).containsEntry("tag", "x");
+    }
+
+    /** pantheon#6: while a request is in flight, a write costs the same with 10 or 100 000 unconfirmed ops. */
+    @Test
+    void writeCostDoesNotGrowWithUnconfirmedOps() {
+        DocHandle handle = writer.acquire(alice);
+        writer.write(alice, List.of(inc(COINS, 1))); // stays in flight until forwarded
+        // copying all pending ops on every write (quadratic) takes minutes here, linear well under a second
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            for (int i = 0; i < 100_000; i++) writer.write(alice, List.of(inc(COINS, 1)));
+        });
+        assertThat(handle.view("economy")).containsEntry("coins", 100_101L);
+
+        backend.forward(0);
+        assertThat(backend.calls.get(1).request().ops()).containsExactly(inc(COINS, 100_000));
+        backend.forward(1);
+        assertThat(handle.pending()).isEmpty();
+        assertThat(handle.view("economy")).containsEntry("coins", 100_101L);
     }
 
     @Test

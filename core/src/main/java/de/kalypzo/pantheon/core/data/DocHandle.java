@@ -20,7 +20,9 @@ import java.util.logging.Logger;
 
 /**
  * The local state of one document: last known state per namespace plus own pending ops, replayed on top
- * ({@code view = OpSemantics.applyAll(row.data, pending)}). A change event is applied only if its version is larger;
+ * ({@code view = OpSemantics.applyAll(row.data, pending)}). The views are cached: {@link #addPending} applies only the
+ * new ops, so a write costs the same with 10 or 1 000 unconfirmed ops (pantheon#6); only a change of the rows (ack,
+ * rejection, change event, load) replays the pending ops. A change event is applied only if its version is larger;
  * ops of a request whose own echo arrives (idempotency key, E4) leave {@code pending}, so they are not counted twice.
  * Thread-safe.
  */
@@ -33,7 +35,7 @@ public final class DocHandle {
     private final DocRef ref;
     private final Object lock = new Object();
     private Map<String, State> rows = Map.of();
-    private List<PendingOp> pending = List.of();
+    private List<PendingOp> pending = new ArrayList<>(); // guarded by lock; changed in place, never handed out
     private Map<String, Map<String, Object>> views = Map.of(); // guarded by lock; view per namespace, rebuilt by change()
 
     public DocHandle(DocRef ref) {
@@ -53,31 +55,41 @@ public final class DocHandle {
      */
     public List<RowDiff> addPending(List<FieldOp> ops) {
         synchronized (lock) {
-            List<PendingOp> next = new ArrayList<>(pending);
             Map<String, Map<String, Object>> after = new HashMap<>(views); // the new views, no replay of pending
-            for (FieldOp op : ops) {
+            Set<String> touched = new LinkedHashSet<>();
+            for (FieldOp op : ops) { // throws before anything changed
                 String ns = op.field().namespace();
                 after.put(ns, OpSemantics.apply(after.getOrDefault(ns, Map.of()), op));
-                next.add(new PendingOp(op, null));
+                touched.add(ns);
             }
-            return change(rows, next, after);
+            List<RowDiff> diffs = new ArrayList<>();
+            for (String ns : touched) {
+                Map<String, Object> before = views.getOrDefault(ns, Map.of());
+                if (before.equals(after.get(ns))) {
+                    after.put(ns, before); // keep the instance so unchanged views stay identical
+                } else {
+                    diffs.add(new RowDiff(ns, before, after.get(ns)));
+                }
+            }
+            for (FieldOp op : ops) pending.add(new PendingOp(op, null));
+            views = Map.copyOf(after);
+            return List.copyOf(diffs);
         }
     }
 
     /** Marks the given (still unsent) pending ops as part of request {@code idempotencyKey}. */
     public void markSent(String idempotencyKey, List<PendingOp> ops) {
         synchronized (lock) {
-            List<PendingOp> next = new ArrayList<>(pending);
+            int i = 0; // the sent ops are the earliest unsent ones in pending order: one pass finds them all
             for (PendingOp sent : ops) {
-                for (int i = 0; i < next.size(); i++) {
-                    PendingOp p = next.get(i);
+                for (; i < pending.size(); i++) {
+                    PendingOp p = pending.get(i);
                     if (p.requestKey() == null && p.op().equals(sent.op())) {
-                        next.set(i, new PendingOp(p.op(), idempotencyKey));
+                        pending.set(i++, new PendingOp(p.op(), idempotencyKey));
                         break;
                     }
                 }
-            }
-            pending = List.copyOf(next); // visible data does not change
+            } // visible data does not change
         }
     }
 
@@ -87,11 +99,7 @@ public final class DocHandle {
      */
     public void unmark(String idempotencyKey) {
         synchronized (lock) {
-            List<PendingOp> next = new ArrayList<>(pending.size());
-            for (PendingOp p : pending) {
-                next.add(idempotencyKey.equals(p.requestKey()) ? new PendingOp(p.op(), null) : p);
-            }
-            pending = List.copyOf(next);
+            pending.replaceAll(p -> idempotencyKey.equals(p.requestKey()) ? new PendingOp(p.op(), null) : p);
         }
     }
 
@@ -184,10 +192,10 @@ public final class DocHandle {
         }
     }
 
-    /** The pending ops in order. */
+    /** The pending ops in order (a copy). */
     public List<PendingOp> pending() {
         synchronized (lock) {
-            return pending;
+            return List.copyOf(pending);
         }
     }
 
@@ -217,14 +225,8 @@ public final class DocHandle {
         }
     }
 
-    /** Commits the new state and returns the namespaces whose view changed. */
+    /** Commits the new state, replaying the pending ops, and returns the namespaces whose view changed. */
     private List<RowDiff> change(Map<String, State> nextRows, List<PendingOp> nextPending) {
-        return change(nextRows, nextPending, null);
-    }
-
-    /** As above; with {@code precomputed} given (all namespaces), the views are taken as they are, not replayed. */
-    private List<RowDiff> change(Map<String, State> nextRows, List<PendingOp> nextPending,
-                                 Map<String, Map<String, Object>> precomputed) {
         Set<String> namespaces = new LinkedHashSet<>(rows.keySet());
         namespaces.addAll(nextRows.keySet());
         for (PendingOp p : pending) namespaces.add(p.op().field().namespace());
@@ -234,8 +236,7 @@ public final class DocHandle {
         Map<String, Map<String, Object>> nextViews = new HashMap<>();
         for (String ns : namespaces) {
             Map<String, Object> before = views.getOrDefault(ns, Map.of());
-            Map<String, Object> after = precomputed != null
-                    ? precomputed.getOrDefault(ns, Map.of()) : view(nextRows, nextPending, ns);
+            Map<String, Object> after = view(nextRows, nextPending, ns);
             if (before.equals(after)) {
                 after = before; // keep the instance so unchanged views stay identical
             } else {
@@ -245,7 +246,7 @@ public final class DocHandle {
         }
         views = Map.copyOf(nextViews);
         rows = Map.copyOf(nextRows);
-        pending = List.copyOf(nextPending);
+        pending = new ArrayList<>(nextPending);
         return List.copyOf(diffs);
     }
 
