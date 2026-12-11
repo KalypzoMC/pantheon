@@ -26,7 +26,8 @@ public final class NodeConfig {
     private static String require(Map<String, String> env, String name) throws NodeConfigException {
         String value = env.get(name);
         if (value == null || value.isBlank()) {
-            throw new NodeConfigException("Environment variable " + name + " is not set");
+            throw new NodeConfigException(name + " is not set (environment variable, or its entry in "
+                    + ConfigFile.NAME + ")");
         }
         return value.strip();
     }

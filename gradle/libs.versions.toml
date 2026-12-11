@@ -12,6 +12,7 @@ agora = "0.2.0"
 grpc = "1.74.0"
 protobuf = "3.25.5"
 snakeyaml = "2.7"
+jshepherd = "4.2.1"
 sqlite-jdbc = "3.54.1.0"
 jspecify = "1.0.1"
 adventure = "5.2.0"
@@ -40,6 +41,8 @@ grpc-protobuf = { module = "io.grpc:grpc-protobuf", version.ref = "grpc" }
 grpc-inprocess = { module = "io.grpc:grpc-inprocess", version.ref = "grpc" }
 grpc-stub = { module = "io.grpc:grpc-stub", version.ref = "grpc" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
+jshepherd-core = { module = "de.bsommerfeld.jshepherd:core", version.ref = "jshepherd" }
+jshepherd-yaml = { module = "de.bsommerfeld.jshepherd:yaml", version.ref = "jshepherd" }
 snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
