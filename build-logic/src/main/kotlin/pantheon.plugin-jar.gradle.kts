@@ -21,7 +21,7 @@ tasks {
             "com.google.api", "com.google.apps", "com.google.cloud", "com.google.errorprone", "com.google.geo",
             "com.google.gson", "com.google.j2objc", "com.google.logging", "com.google.longrunning",
             "com.google.rpc", "com.google.shopping", "com.google.thirdparty", "com.google.type",
-            "io.perfmark", "org.checkerframework", "android.annotation", "org.codehaus.mojo",
+            "io.perfmark", "org.checkerframework", "android.annotation", "org.codehaus.mojo", "org.jspecify",
         )) {
             relocate(pkg, "$prefix.$pkg")
         }
