@@ -845,7 +845,8 @@ Proxys brauchen die Outbox nur, wenn Plugins auf ihnen Daten schreiben.
 - **Authentifizierung:** ein Token pro Node aus der Konfiguration des Nodes, geprüft bei jedem Aufruf. Wie Pantheon
   Adresse, Node-Name und Token erhält, steht in [pantheon.md, Agora-Verbindung](pantheon.md#agora-verbindung).
   Agora liest die erlaubten Tokens aus einer Datei (`AGORA_TOKENS_FILE`): eine Zeile `node_id=token`, `#` beginnt
-  einen Kommentar. Der Node schickt bei jedem Aufruf die Header `x-agora-node: <node_id>` und
+  einen Kommentar. Ab Agora 0.3.0 gilt eine Zeile `prefix*=token` für alle IDs mit diesem Anfang (z. B. `proxy-*` für
+  dynamisch erzeugte Server); ein exakter Eintrag hat Vorrang. Der Node schickt bei jedem Aufruf die Header `x-agora-node: <node_id>` und
   `authorization: Bearer <token>`.
 - **Keine Verschlüsselung:** Die Verbindung ist unverschlüsselt. Der Agora-Port darf nur im privaten Netz erreichbar
   sein.
