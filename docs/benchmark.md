@@ -11,7 +11,7 @@
 **Im Server-Thread ja, bei jeder einzelnen bestätigten Operation nein.**
 
 - Lesen kostet 55 ns statt rund 100 bis 200 µs, also drei Größenordnungen weniger. Ein Schreibzugriff im Tick kostet
-  44 bis 84 µs statt rund 200 µs.
+  44 bis 84 µs statt rund 200 µs (seit #5/#6 rund 12 µs, siehe §3).
 - Bis die Datenbank eine einzelne Änderung bestätigt, braucht Pantheon etwa zehnmal so lange wie direktes JDBC
   (1,2 ms statt 121 µs).
 - Viele Änderungen in Folge fasst Pantheon zusammen. 100 Änderungen sind deshalb etwa doppelt so schnell in der
@@ -98,6 +98,11 @@ Hop die Netzwerk-Latenz dazu. Pantheon hat einen Hop mehr (Server → Agora → 
 - **Dauerfeuer** (`inc` in einer Schleife auf dasselbe Dokument): Solange ein Request unterwegs ist, sammeln sich die
   Ops. Jeder weitere Aufruf kopiert die Liste der unbestätigten Ops und spielt sie neu ab (`DocHandle.addPending`,
   ebenso jedes `get` über `view`). Die Kosten wachsen also mit der Zahl der unbestätigten Ops.
+- **Nachmessung 2026-12-11** (nur `MainThreadBench`, andere Maschinenlast als oben, daher gegen `main` im selben
+  Lauf verglichen): Seit #5 startet `AgoraBackend` jeden gRPC-Aufruf auf einem eigenen Thread, seit #6 hängt
+  `DocHandle.addPending` neue Ops nur noch an. Schreiben, ein Aufruf pro Tick: 103 µs → 12 µs (p99 772 µs → 24 µs).
+  Dauerfeuer: 120 µs → 2,2 µs. Lesen unverändert. Der Rest beim Einzel-Write ist nicht profiliert; vermutlich das
+  Aufwecken des Aufruf-Threads und kalte Caches nach 5 ms Pause.
 - Pantheon und JDBC werden hier gleich gemessen: ein Aufruf, dann 5 ms Pause wie bis zum nächsten Tick, und vorher
   20 000 Aufrufe zum Aufwärmen, weil ein laufender Server einen warmen JIT hat. Kalt kostet derselbe `inc` 200 bis
   400 µs.
@@ -248,8 +253,8 @@ Schätzung zu einem Bitmap-Scan über beide Indizes mit anschließendem Sortiere
 |---|---|---|
 | Spieler-Ranglisten ignorieren den Index (§5) | ~11 ms bei 10k, ~460 ms bei 1 Mio. Spielern, pro Abfrage | Bis einige tausend Spieler unkritisch. Darüber das Ergebnis zwischenspeichern (z. B. jede Minute neu) statt pro Aufruf abfragen. In Agora: die Abfrage von der Namespace-Zeile aus führen, damit der Ausdrucks-Index die Reihenfolge liefert |
 | Timeline ohne Planner-Statistik (§8) | Bis Autoanalyze läuft, ~400 ms bei 100k Einträgen statt 3 ms | In Agora den Plan per `EXPLAIN` mit und ohne `ANALYZE` vergleichen. Neue Partitionen gezielt analysieren (etwa im Partitions-Job) oder die Abfrage so umbauen, dass sie nicht von Schätzungen abhängt (zwei nach `id DESC` sortierte Teilabfragen für `player` und `target` mit je `LIMIT`) |
-| `inc` im Server-Thread kostet 44–84 µs, wenn für das Dokument nichts unterwegs ist (§3) | Viele erste Writes auf verschiedene Dokumente im selben Tick summieren sich. Wie stark, ist nicht gemessen, gemessen ist ein Aufruf pro Tick | Den gRPC-Aufruf im `DocWriter` auf einem eigenen Executor starten |
-| Dauerfeuer auf ein Dokument (§3) | Kosten pro `inc` und `get` wachsen mit den unbestätigten Ops | In `DocHandle` die Pending-Liste ebenso zusammenfassen wie den Request, statt sie bei jedem Aufruf zu kopieren und neu abzuspielen |
+| `inc` im Server-Thread kostet 44–84 µs, wenn für das Dokument nichts unterwegs ist (§3) | Viele erste Writes auf verschiedene Dokumente im selben Tick summieren sich. Wie stark, ist nicht gemessen, gemessen ist ein Aufruf pro Tick | Erledigt (#5): `AgoraBackend` startet den gRPC-Aufruf auf einem eigenen Thread, ~12 µs |
+| Dauerfeuer auf ein Dokument (§3) | Kosten pro `inc` und `get` wachsen mit den unbestätigten Ops | Erledigt (#6): `DocHandle.addPending` hängt nur noch an, ~2 µs pro `inc` |
 | Bestätigte Writes ~10× langsamer als JDBC (§4) | Wer auf `withdraw` oder `atomic` wartet, wartet ~1 ms | Für Käufe in Ordnung. Nie im Tick blockierend warten (`join()`) |
 | Heiße Zeile höchstens ~3 000 Writes/s (§6) | Ein globaler Zähler für alle Spieler ist der Engpass | Pro Spieler oder pro Server zählen und summieren |
 

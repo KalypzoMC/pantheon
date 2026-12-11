@@ -56,8 +56,8 @@ import org.jspecify.annotations.Nullable;
  * local value reverts and an ERROR is logged.
  *
  * <p>Diffs that arise later (ack, rejection) reach the {@link #onDiff} listeners on {@code callbackExecutor}; the
- * diffs of {@link #write} are returned to the caller. Requests are sent on the calling or completing thread, never
- * on {@code callbackExecutor}. Thread-safe.
+ * diffs of {@link #write} are returned to the caller. Requests are handed to the backend on the calling or completing
+ * thread, never on {@code callbackExecutor}; the Agora backend starts the gRPC call on a thread of its own. Thread-safe.
  */
 public final class DocWriter {
 

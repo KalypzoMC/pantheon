@@ -184,6 +184,13 @@ public final class DocHandle {
         }
     }
 
+    /** No known row and no pending op, like an empty {@link #namespaces()} but without walking the pending ops. */
+    public boolean isEmpty() {
+        synchronized (lock) {
+            return rows.isEmpty() && pending.isEmpty();
+        }
+    }
+
     /** The known version of the namespace, 0 if unknown. */
     public long version(String namespace) {
         synchronized (lock) {

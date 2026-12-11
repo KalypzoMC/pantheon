@@ -150,7 +150,10 @@ public final class AgoraBackend implements Backend {
     private final String nodeId;
     private final AgoraConnection connection;
     private final ExecutorService events;
-    private final ExecutorService calls; // starts unary calls; the start costs ~60 µs the caller should not pay
+    // starts unary calls; the start costs ~60 µs the caller should not pay
+    // shortcut: one thread keeps the start order but caps at ~16k starts/s, and a gzipped audit bundle delays the calls
+    // queued behind it; switch to a small pool (order then only per document, which DocWriter keeps) if calls queue up
+    private final ExecutorService calls;
     private final List<Consumer<DocChanged>> docListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<PresenceChange>> presenceListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<ConnectionState>> stateListeners = new CopyOnWriteArrayList<>();
@@ -516,8 +519,8 @@ public final class AgoraBackend implements Backend {
 
     /**
      * {@code AppendAudit} with gzip (audit_log §7). Never blocks the caller (the AuditBuffer scheduler, the close
-     * thread): the call is started on the future stub and the future always completes, at the latest with the 5 s
-     * deadline. A bundle the wire cannot carry fails the future with {@link IllegalArgumentException}.
+     * thread): the call is started on the call thread and the future always completes, at the latest with the 5 s
+     * deadline after the start. A bundle the wire cannot carry fails the future with {@link IllegalArgumentException}.
      */
     @Override
     public CompletableFuture<Void> append(AuditBundle bundle) {

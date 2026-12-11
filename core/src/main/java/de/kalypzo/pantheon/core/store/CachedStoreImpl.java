@@ -272,7 +272,7 @@ final class CachedStoreImpl extends StoreImpl implements CachedStore {
     void dropIfGone(String id) {
         synchronized (lock) {
             DocHandle h = docs.get(id);
-            if (h == null || !h.namespaces().isEmpty()) return;
+            if (h == null || !h.isEmpty()) return; // runs after every own write: no walk over the pending ops
             docs.remove(id);
             reported.remove(id);
             registry.writer().release(new StoreDoc(ref, id));
