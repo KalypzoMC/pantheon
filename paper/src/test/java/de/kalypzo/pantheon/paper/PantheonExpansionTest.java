@@ -126,6 +126,7 @@ class PantheonExpansionTest {
         assertThat(expansion.onRequest(null, "online")).isEqualTo("2");
         assertThat(expansion.onRequest(null, "online_lobby-2")).isEqualTo("1");
         assertThat(expansion.onRequest(null, "online_nowhere")).isEqualTo("0");
+        assertThat(expansion.onRequest(null, "online_lobby-1")).isEqualTo("1"); // local, maybe without presence
     }
 
     @Test
