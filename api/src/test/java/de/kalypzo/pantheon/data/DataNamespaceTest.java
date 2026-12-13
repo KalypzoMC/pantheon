@@ -122,4 +122,22 @@ class DataNamespaceTest {
         assertThat(coins.aliases()).containsExactly("money");
         assertThat(coins.name()).isEqualTo("coins");
     }
+
+    @Test
+    void findDoesNotCreate() {
+        assertThat(DataNamespace.find("find_never_declared")).isEmpty();
+        assertThat(DataNamespace.find("find_never_declared")).isEmpty(); // still not interned
+        DataNamespace ns = DataNamespace.of("find_declared");
+        assertThat(DataNamespace.find("find_declared")).containsSame(ns);
+        assertThat(DataNamespace.find("Not Valid!")).isEmpty();
+    }
+
+    @Test
+    void fieldLooksUpDeclaredFieldsOnly() {
+        DataNamespace ns = DataNamespace.of("field_lookup");
+        Field<Long> coins = ns.ofLong("coins", 0L);
+        assertThat(ns.field("coins")).contains(coins);
+        assertThat(ns.field("gems")).isEmpty();
+        assertThat(ns.field("gems")).isEmpty(); // lookup declared nothing
+    }
 }

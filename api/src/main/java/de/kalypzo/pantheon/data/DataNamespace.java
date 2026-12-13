@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,6 +27,18 @@ public final class DataNamespace {
     public static DataNamespace of(String name) {
         checkName(name, "namespace");
         return INTERNED.computeIfAbsent(name, DataNamespace::new);
+    }
+
+    /** Looks up only, never creates; safe for untrusted input. */
+    public static Optional<DataNamespace> find(String name) {
+        return Optional.ofNullable(INTERNED.get(name));
+    }
+
+    /** The declared field {@code name}. Looks up only, never creates; safe for untrusted input. */
+    public Optional<Field<?>> field(String name) {
+        synchronized (fields) {
+            return Optional.ofNullable(fields.get(name));
+        }
     }
 
     static void checkName(String name, String what) {
