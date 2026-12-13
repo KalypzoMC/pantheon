@@ -15,6 +15,7 @@ snakeyaml = "2.7"
 jshepherd = "4.2.1"
 sqlite-jdbc = "3.55.0.0"
 jspecify = "1.0.1"
+placeholderapi = "2.12.3"
 adventure = "5.2.0"
 
 # Tests
@@ -46,6 +47,7 @@ jshepherd-yaml = { module = "de.bsommerfeld.jshepherd:yaml", version.ref = "jshe
 snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }
 
 adventure-api = { module = "net.kyori:adventure-api", version.ref = "adventure" }
 adventure-text-minimessage = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure" }
