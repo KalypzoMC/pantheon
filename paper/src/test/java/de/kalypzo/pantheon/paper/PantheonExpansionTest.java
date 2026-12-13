@@ -41,7 +41,7 @@ class PantheonExpansionTest {
         PantheonPlugin.environment = () -> Map.of("PANTHEON_BACKEND", "memory", "PANTHEON_NODE_ID", "lobby-1");
         pantheonPlugin = MockBukkit.load(PantheonPlugin.class);
         pantheon = Pantheon.get(MockBukkit.createMockPlugin("Other"));
-        expansion = new PantheonExpansion(pantheon, "1.0", b -> b ? "yes" : "no");
+        expansion = new PantheonExpansion(pantheon, pantheonPlugin.runtime(), "1.0", b -> b ? "yes" : "no");
     }
 
     @AfterEach
@@ -57,7 +57,7 @@ class PantheonExpansionTest {
 
     private UUID joinRemote() {
         UUID remote = UUID.randomUUID();
-        network().join(new PresenceEntry(remote, "Alex", "lobby-2", "proxy-1", Locale.GERMANY, Instant.EPOCH));
+        network().join(new PresenceEntry(remote, "Alex", "lobby-2", "proxy-1", Locale.US, Instant.EPOCH));
         await().until(() -> pantheonPlugin.runtime().started().presence().get(remote).isPresent()); // delivered async
         return remote;
     }
@@ -108,7 +108,7 @@ class PantheonExpansionTest {
     void remotePlayerHasPresenceButNoFields() {
         var remote = server.getOfflinePlayer(joinRemote());
         assertThat(expansion.onRequest(remote, "server")).isEqualTo("lobby-2");
-        assertThat(expansion.onRequest(remote, "lang")).isEqualTo("de-DE");
+        assertThat(expansion.onRequest(remote, "lang")).isEqualTo("en-US"); // the player's, not Pantheon's default de-DE
         assertThat(expansion.onRequest(remote, "papi_test.coins")).isNull();
     }
 
@@ -138,5 +138,15 @@ class PantheonExpansionTest {
     void metadata() {
         assertThat(expansion.getIdentifier()).isEqualTo("pantheon");
         assertThat(expansion.persist()).isTrue();
+        assertThat(expansion.getRequiredPlugin()).isEqualTo(pantheonPlugin.getName()); // PAPI unregisters on disable
+    }
+
+    @Test
+    void namespaceStartingWithOnlineIsAField() {
+        Field<Long> claimed = DataNamespace.of("online_rewards").ofLong("claimed", 0L);
+        PlayerMock player = server.addPlayer("Notch");
+        pantheon.getPlayer(player).data().inc(claimed, 7L);
+        assertThat(expansion.onRequest(player, "online_rewards.claimed")).isEqualTo("7");
+        assertThat(expansion.onRequest(null, "online_")).isNull();
     }
 }

@@ -122,7 +122,7 @@ public class PantheonPlugin extends JavaPlugin implements Listener {
                 new PaperCommandResolver(getServer()), getLogger()), this); // P-37
         // Only referenced behind this check: without PlaceholderAPI its classes are missing.
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-            new PantheonExpansion(ownPantheon, getPluginMeta().getVersion()).register();
+            new PantheonExpansion(ownPantheon, rt, getPluginMeta().getVersion()).register();
         }
     }
 

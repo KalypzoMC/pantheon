@@ -1,6 +1,8 @@
 package de.kalypzo.pantheon.paper;
 
 import de.kalypzo.pantheon.Pantheon;
+import de.kalypzo.pantheon.core.backend.PresenceEntry;
+import de.kalypzo.pantheon.core.player.PresenceCache;
 import de.kalypzo.pantheon.data.DataNamespace;
 import de.kalypzo.pantheon.data.Field;
 import de.kalypzo.pantheon.player.ExpectedOnlinePlayerException;
@@ -26,16 +28,18 @@ final class PantheonExpansion extends PlaceholderExpansion {
     private static final String ONLINE_PREFIX = "online_";
 
     private final Pantheon pantheon;
+    private final PantheonRuntime runtime;
     private final String version;
     private final Function<Boolean, String> bools;
 
-    PantheonExpansion(Pantheon pantheon, String version) {
-        this(pantheon, version, b -> b ? PlaceholderAPIPlugin.booleanTrue() : PlaceholderAPIPlugin.booleanFalse());
+    PantheonExpansion(Pantheon pantheon, PantheonRuntime runtime, String version) {
+        this(pantheon, runtime, version, b -> b ? PlaceholderAPIPlugin.booleanTrue() : PlaceholderAPIPlugin.booleanFalse());
     }
 
     /** {@code bools} renders booleans; read per call so a PAPI config reload applies. */
-    PantheonExpansion(Pantheon pantheon, String version, Function<Boolean, String> bools) {
+    PantheonExpansion(Pantheon pantheon, PantheonRuntime runtime, String version, Function<Boolean, String> bools) {
         this.pantheon = pantheon;
+        this.runtime = runtime;
         this.version = version;
         this.bools = bools;
     }
@@ -60,28 +64,49 @@ final class PantheonExpansion extends PlaceholderExpansion {
         return true;
     }
 
+    /** PlaceholderAPI unregisters the expansion when Pantheon is disabled, so it never serves a closed runtime. */
+    @Override
+    public String getRequiredPlugin() {
+        return "Pantheon";
+    }
+
     @Override
     public @Nullable String onRequest(@Nullable OfflinePlayer player, String params) {
-        if (params.equals("online")) {
-            return String.valueOf(pantheon.players().online().size());
-        }
-        if (params.startsWith(ONLINE_PREFIX)) {
-            String server = params.substring(ONLINE_PREFIX.length());
-            return String.valueOf(pantheon.players().online().stream()
-                    .filter(p -> p.server().filter(server::equals).isPresent()).count());
+        if (params.indexOf('.') < 0) { // field names always have a dot, so namespaces "online_*" stay fields
+            if (params.equals("online")) {
+                return String.valueOf(onlineCount());
+            }
+            if (params.startsWith(ONLINE_PREFIX) && params.length() > ONLINE_PREFIX.length()) {
+                String server = params.substring(ONLINE_PREFIX.length());
+                return String.valueOf(runtime.started().presence().all().stream()
+                        .filter(e -> server.equals(e.server())).count());
+            }
         }
         if (player == null) {
             return null;
         }
         return switch (params) {
-            case "server" -> presence(player).flatMap(PanPlayer::server).orElse(null);
-            case "lang" -> presence(player).map(p -> p.lang().toLanguageTag()).orElse(null);
+            case "server" -> pantheon.players().online(player.getUniqueId()).flatMap(PanPlayer::server).orElse(null);
+            case "lang" -> lang(player);
             default -> field(player, params);
         };
     }
 
-    private Optional<PanPlayer> presence(OfflinePlayer player) {
-        return pantheon.players().online(player.getUniqueId());
+    /** Counted from the caches, not players().online(): holograms ask often, that one builds a handle per player. */
+    private long onlineCount() {
+        PresenceCache presence = runtime.started().presence();
+        return presence.all().size() + runtime.localPlayers().all().stream()
+                .filter(p -> presence.get(p.uniqueId()).isEmpty()).count();
+    }
+
+    /** The player's own language from the presence; PanPlayer.lang() would give the language of Pantheon's view. */
+    private @Nullable String lang(OfflinePlayer offline) {
+        Optional<PresenceEntry> entry = runtime.started().presence().get(offline.getUniqueId());
+        if (entry.isPresent()) {
+            return entry.get().locale().toLanguageTag();
+        }
+        Player player = offline.getPlayer();
+        return player == null ? null : player.locale().toLanguageTag();
     }
 
     private @Nullable String field(OfflinePlayer offline, String params) {
