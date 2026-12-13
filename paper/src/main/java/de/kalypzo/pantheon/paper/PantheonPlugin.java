@@ -120,6 +120,10 @@ public class PantheonPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(arrivals, this);
         getServer().getPluginManager().registerEvents(new AuditListener(rt.audit(), rt.hiddenCommands(),
                 new PaperCommandResolver(getServer()), getLogger()), this); // P-37
+        // Only referenced behind this check: without PlaceholderAPI its classes are missing.
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            new PantheonExpansion(ownPantheon, rt, getPluginMeta().getVersion()).register();
+        }
     }
 
     /** The shared runtime, or null while Pantheon is not enabled. */

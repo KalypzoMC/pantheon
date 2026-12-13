@@ -3,9 +3,14 @@ plugins {
     alias(libs.plugins.run.paper)
 }
 
+repositories {
+    maven("https://repo.extendedclip.com/releases/") { content { includeGroup("me.clip") } }
+}
+
 dependencies {
     compileOnly(libs.paper.api)
     compileOnly(libs.jspecify)
+    compileOnly(libs.placeholderapi) { isTransitive = false }
     implementation(project(":core"))
     implementation(project(":agora-client"))
     implementation(libs.snakeyaml)
@@ -14,6 +19,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testImplementation(libs.mockbukkit)
+    testImplementation(libs.placeholderapi) { isTransitive = false }
     testImplementation(libs.awaitility)
     testImplementation(libs.archunit.junit5)
     testImplementation(libs.paper.api.mockbukkit) // MockBukkit needs the Paper build it was made for

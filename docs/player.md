@@ -275,6 +275,25 @@ pantheon.players().transfer(COINS, from, to, amount);                 // /pay, a
 
 Details in [data.md §5](data.md#5-abfragen-und-ranglisten) und [data.md §6](data.md#6-geld-überweisen).
 
+### In anderen Plugins anzeigen (PlaceholderAPI)
+
+Ist [PlaceholderAPI](https://wiki.placeholderapi.com/) installiert, meldet Pantheon die Expansion `pantheon` an. Chat-,
+Hologramm- und Scoreboard-Plugins können Spielerdaten dann ohne Pantheon-API anzeigen.
+
+| Platzhalter                    | Ergebnis                                                        |
+|--------------------------------|-----------------------------------------------------------------|
+| `%pantheon_<namespace>.<feld>%` | Wert des Felds, z. B. `%pantheon_economy.coins%` → `1250`       |
+| `%pantheon_server%`            | Server, auf dem der Spieler gerade ist                          |
+| `%pantheon_lang%`              | Sprache des Spielers als Language-Tag, z. B. `de-DE`            |
+| `%pantheon_online%`            | Spieler im ganzen Netzwerk                                      |
+| `%pantheon_online_<server>%`   | Spieler auf `<server>`                                          |
+
+- Zahlen, Texte, UUIDs, Enums und `Instant` (ISO-8601) erscheinen, wie sie sind. Booleans nutzen die Wörter aus der
+  PlaceholderAPI-Config, Sets und Listen werden mit `, ` verbunden. Ein Feld ohne Wert ergibt einen leeren Text.
+- Felder gibt es nur für Spieler auf diesem Server, `server` und `lang` für jeden Spieler im Netzwerk.
+- Ein Feld ist erst bekannt, wenn die Klasse mit seiner Konstante geladen ist, in der Praxis im `onEnable` des
+  besitzenden Plugins. Unbekannte Namen lässt PlaceholderAPI unverändert stehen; angelegt wird dabei nichts.
+
 ---
 
 ## 7. Lebenszyklus
