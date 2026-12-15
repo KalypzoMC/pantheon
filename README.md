@@ -1,72 +1,74 @@
 # Pantheon
 
-Pantheon ist eine Bibliothek für Paper-Plugins in einem Minecraft-Netzwerk. Sie bündelt, was fast jedes Plugin
-braucht und Bukkit nicht mitbringt: persistente Spielerdaten, Mehrsprachigkeit, Spieler auf anderen Servern und ein
-Audit-Log. Ein zentraler Dienst, [Agora](docs/agora.md), hält Daten und Presence für alle Server zusammen.
-Plugins sprechen nur mit der API, nie mit einer Datenbank.
+**English** · [Deutsch](README.de.md)
+
+Pantheon is a library for Paper plugins in a Minecraft network. It bundles what almost every plugin needs and Bukkit
+does not provide: persistent player data, multiple languages, players on other servers and an audit log. A central
+service, [Agora](docs/agora.md), holds data and presence for all servers. Plugins only talk to the API, never to a
+database.
 
 ```java
 Pantheon pantheon = Pantheon.get(this);
 LocalPanPlayer player = pantheon.getPlayer(event.getPlayer());
 
-player.data().inc(COINS, 50);                         // atomar in der Datenbank, ohne Warten
+player.data().inc(COINS, 50);                         // atomic in the database, no waiting
 player.sendMessage(ShopMessage.BOUGHT, arg("kit", "vip"));
 ```
 
 ## Key Features
 
-- **Spielerdaten ohne SQL**: typisierte Felder als Konstanten, atomare Operationen (`inc`, `transfer`) laufen in der
-  Datenbank. Daten sind vor dem `PlayerJoinEvent` geladen, Lesen ist synchron. → [docs/data.md](docs/data.md)
-- **Netzwerkweite Spieler**: `PanPlayer` gilt für jeden Spieler im Netzwerk, auch auf einem anderen Server:
-  Nachrichten senden, Standort abfragen, teleportieren, Server wechseln. → [docs/player.md](docs/player.md)
-- **Language API**: Nachrichten-Keys als Enum, YAML-Sprachdateien pro Plugin, MiniMessage, jeder Empfänger in seiner
-  Sprache, Spielereingaben sicher per Default. → [docs/language.md](docs/language.md)
-- **Einheitliches Theme**: `theme.yml` pro Server bestimmt die Stile (`<success>`, `<deny>`, `<h1>` …) für alle Plugins.
-- **Ranglisten und Abfragen**: `query().sortBy(...).limit(...)`, `rank(...)`, Indizes auf Feldern.
-- **Stores** für alles, was nicht am Spieler hängt (Clans, Shops …), optional komplett im Speicher.
-- **Audit-Log**: Einträge pro Spieler, Chat und Commands werden automatisch erfasst, 14 Tage Zeitachse.
+- **Player data without SQL**: typed fields as constants, atomic operations (`inc`, `transfer`) run in the database.
+  Data is loaded before the `PlayerJoinEvent`, reads are synchronous. → [docs/data.md](docs/data.md)
+- **Network-wide players**: `PanPlayer` works for every player in the network, even on another server: send
+  messages, look up their location, teleport, switch servers. → [docs/player.md](docs/player.md)
+- **Language API**: message keys as an enum, YAML language files per plugin, MiniMessage, every recipient in their own
+  language, player input safe by default. → [docs/language.md](docs/language.md)
+- **Shared theme**: one `theme.yml` per server defines the styles (`<success>`, `<deny>`, `<h1>` …) for all plugins.
+- **Leaderboards and queries**: `query().sortBy(...).limit(...)`, `rank(...)`, indexes on fields.
+- **Stores** for everything not tied to a player (clans, shops …), optionally kept entirely in memory.
+- **Audit log**: entries per player, chat and commands are recorded automatically, 14-day timeline.
   → [docs/audit_log.md](docs/audit_log.md)
-- **Thread-sicher, wenig Futures**: Ein `CompletableFuture` gibt es nur, wo wirklich ein anderer Server antworten muss.
-- **Paper und Velocity**: je ein Plugin-Jar, dazu der eigenständige `agora-client` für Projekte ohne Minecraft
-  (z. B. [Pantebex](docs/pantebex.md)).
-- **Memory-Backend** für Tests und lokale Entwicklung, ganz ohne Agora.
+- **Thread-safe, few futures**: you only get a `CompletableFuture` where another server really has to answer.
+- **Paper and Velocity**: one plugin jar each, plus the standalone `agora-client` for projects without Minecraft
+  (e.g. [Pantebex](docs/pantebex.md)).
+- **Memory backend** for tests and local development, without Agora.
 
-Voraussetzungen: Java 25, Paper 26.3 bzw. Velocity 4.3.
+Requirements: Java 25, Paper 26.3 or Velocity 4.3.
 
 ## Installation
 
 ### Server
 
-1. `pantheon-paper-<version>.jar` (und für den Proxy `pantheon-velocity-<version>.jar`) aus den
-   [Releases](https://github.com/KalypzoMC/pantheon/releases) in den `plugins`-Ordner legen.
-2. Verbindung zu Agora über Umgebungsvariablen oder `plugins/Pantheon/config.yml` setzen:
+1. Put `pantheon-paper-<version>.jar` (and `pantheon-velocity-<version>.jar` for the proxy) from the
+   [Releases](https://github.com/KalypzoMC/pantheon/releases) into the `plugins` folder.
+2. Configure the connection to Agora with environment variables or `plugins/Pantheon/config.yml`:
 
-   | Variable                 | `config.yml`    | Bedeutung                                         |
-   |--------------------------|-----------------|---------------------------------------------------|
-   | `PANTHEON_AGORA_ADDRESS` | `agora-address` | Adresse von Agora, z. B. `agora:9090`             |
-   | `PANTHEON_NODE_ID`       | `node-id`       | Eindeutiger Name des Servers, wie in der Proxy-Liste |
-   | `PANTHEON_AGORA_TOKEN`   | `agora-token`   | Token dieses Servers                              |
-   | `PANTHEON_BACKEND`       | `backend`       | `agora` (Default) oder `memory` für lokale Tests  |
+   | Variable                 | `config.yml`    | Meaning                                              |
+   |--------------------------|-----------------|------------------------------------------------------|
+   | `PANTHEON_AGORA_ADDRESS` | `agora-address` | Address of Agora, e.g. `agora:9090`                  |
+   | `PANTHEON_NODE_ID`       | `node-id`       | Unique name of the server, as in the proxy list      |
+   | `PANTHEON_AGORA_TOKEN`   | `agora-token`   | Token of this server                                 |
+   | `PANTHEON_BACKEND`       | `backend`       | `agora` (default) or `memory` for local tests        |
 
-   Details und alle Optionen: [docs/pantheon.md](docs/pantheon.md#agora-verbindung).
+   Details and all options: [docs/pantheon.md](docs/pantheon.md#agora-verbindung).
 
-### Plugin-Abhängigkeit
+### Plugin dependency
 
-Die API liegt auf Maven Central. Zur Laufzeit stellt das Pantheon-Plugin sie bereit, deshalb nur zum Kompilieren
-einbinden. Aktuelle Version: siehe [Releases](https://github.com/KalypzoMC/pantheon/releases).
+The API is on Maven Central. At runtime the Pantheon plugin provides it, so only add it for compilation. Current
+version: see [Releases](https://github.com/KalypzoMC/pantheon/releases).
 
 **Gradle (Kotlin DSL)**
 
 ```kotlin
 repositories {
     mavenCentral()
-    // nur für -SNAPSHOT-Versionen:
+    // only for -SNAPSHOT versions:
     maven("https://central.sonatype.com/repository/maven-snapshots/")
 }
 
 dependencies {
     compileOnly("de.kalypzo:pantheon-api:0.3.0")
-    // optional: LanguageAssertions für Tests auf fehlende Übersetzungen
+    // optional: LanguageAssertions for tests on missing translations
     testImplementation(testFixtures("de.kalypzo:pantheon-api:0.3.0"))
 }
 ```
@@ -75,7 +77,7 @@ dependencies {
 
 ```xml
 <repositories>
-    <!-- nur für -SNAPSHOT-Versionen -->
+    <!-- only for -SNAPSHOT versions -->
     <repository>
         <id>central-snapshots</id>
         <url>https://central.sonatype.com/repository/maven-snapshots/</url>
@@ -93,19 +95,19 @@ dependencies {
 </dependencies>
 ```
 
-Im `plugin.yml` des eigenen Plugins:
+In your plugin's `plugin.yml`:
 
 ```yaml
 depend: [Pantheon]
 ```
 
-Veröffentlichte Artefakte: `de.kalypzo:pantheon-api`, `de.kalypzo:pantheon-core`, `de.kalypzo:agora-client`.
+Published artifacts: `de.kalypzo:pantheon-api`, `de.kalypzo:pantheon-core`, `de.kalypzo:agora-client`.
 
 ## Quick Start
 
-Ein Plugin, das Spielern beim Join Münzen gutschreibt und ihnen den Kontostand in ihrer Sprache zeigt.
+A plugin that credits players with coins on join and shows them their balance in their language.
 
-**1. Felder deklarieren**: einmal als Konstanten, Namen aus `[a-z0-9_]`.
+**1. Declare fields**: once, as constants, names from `[a-z0-9_]`.
 
 ```java
 public final class EconomyData {
@@ -114,7 +116,7 @@ public final class EconomyData {
 }
 ```
 
-**2. Nachrichten deklarieren**: Keys sind Code, die Bedeutung (`SUCCESS`, `DENY` …) steht bei der Deklaration.
+**2. Declare messages**: keys are code, the meaning (`SUCCESS`, `DENY` …) is part of the declaration.
 
 ```java
 public enum EconomyMessage implements MessageKey {
@@ -133,13 +135,7 @@ public enum EconomyMessage implements MessageKey {
 }
 ```
 
-**3. Sprachdateien** unter `src/main/resources/lang/<plugin-name-kleingeschrieben>_<locale>.yml`:
-
-```yaml
-# lang/economy_de_DE.yml
-economy:
-  welcome-bonus: "+<amount> Münzen! Kontostand: <highlight><coins></highlight>"
-```
+**3. Language files** under `src/main/resources/lang/<plugin-name-lowercase>_<locale>.yml`:
 
 ```yaml
 # lang/economy_en_US.yml
@@ -147,7 +143,13 @@ economy:
   welcome-bonus: "+<amount> coins! Balance: <highlight><coins></highlight>"
 ```
 
-**4. Verwenden**
+```yaml
+# lang/economy_de_DE.yml
+economy:
+  welcome-bonus: "+<amount> Münzen! Kontostand: <highlight><coins></highlight>"
+```
+
+**4. Use them**
 
 ```java
 import static de.kalypzo.pantheon.language.Arg.arg;
@@ -165,37 +167,39 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         LocalPanPlayer player = pantheon.getPlayer(event.getPlayer());
 
-        player.data().inc(EconomyData.COINS, 10);           // Daten sind beim Join schon geladen
-        long coins = player.data().get(EconomyData.COINS);  // synchron
+        player.data().inc(EconomyData.COINS, 10);           // data is already loaded on join
+        long coins = player.data().get(EconomyData.COINS);  // synchronous
 
         player.sendMessage(EconomyMessage.WELCOME_BONUS, arg("amount", 10), arg("coins", coins));
     }
 }
 ```
 
-Weiter geht es mit Überweisungen (`pantheon.players().transfer(...)`), Ranglisten, Stores und Nachrichten an Spieler
-auf anderen Servern in [docs/data.md](docs/data.md) und [docs/player.md](docs/player.md).
+Transfers (`pantheon.players().transfer(...)`), leaderboards, stores and messages to players on other servers are
+covered in [docs/data.md](docs/data.md) and [docs/player.md](docs/player.md).
 
-## Dokumentation
+## Documentation
 
-| Dokument                                         | Inhalt                                            |
+The detailed documentation is currently written in German.
+
+| Document                                         | Contents                                          |
 |--------------------------------------------------|---------------------------------------------------|
-| [pantheon.md](docs/pantheon.md)                  | Einstieg, Konfiguration, Theme, Lebenszyklus      |
-| [player.md](docs/player.md)                      | `PanPlayer`, Serverwechsel, Threads und Futures   |
-| [data.md](docs/data.md)                          | Felder, Dokumente, Stores, Abfragen, Überweisungen |
-| [language.md](docs/language.md)                  | Sprachdateien, Platzhalter, Kanäle, Message-Types |
-| [audit_log.md](docs/audit_log.md)                | Audit-Log und Zeitachse                           |
-| [agora.md](docs/agora.md)                        | Der Netzwerkdienst hinter Pantheon                |
-| [benchmark.md](docs/benchmark.md)                | Messungen und Grenzen                             |
+| [pantheon.md](docs/pantheon.md)                  | Getting started, configuration, theme, lifecycle  |
+| [player.md](docs/player.md)                      | `PanPlayer`, server switches, threads and futures |
+| [data.md](docs/data.md)                          | Fields, documents, stores, queries, transfers     |
+| [language.md](docs/language.md)                  | Language files, placeholders, channels, message types |
+| [audit_log.md](docs/audit_log.md)                | Audit log and timeline                            |
+| [agora.md](docs/agora.md)                        | The network service behind Pantheon               |
+| [benchmark.md](docs/benchmark.md)                | Measurements and limits                           |
 
-## Bauen
+## Building
 
 ```bash
-./gradlew build                 # Unit- und Integrationstests (Docker für Testcontainers nötig)
-./gradlew :paper:runServer      # lokaler Paper-Server mit Pantheon
-./gradlew :core:benchmark       # JMH-Benchmarks, siehe docs/benchmark.md
+./gradlew build                 # unit and integration tests (Docker required for Testcontainers)
+./gradlew :paper:runServer      # local Paper server with Pantheon
+./gradlew :core:benchmark       # JMH benchmarks, see docs/benchmark.md
 ```
 
-## Lizenz
+## License
 
 [MIT](LICENSE)
