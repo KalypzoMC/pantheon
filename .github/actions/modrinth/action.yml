@@ -1,0 +1,44 @@
+# Uploads the Paper and Velocity plugin jars of one build as two versions of the Modrinth project
+# pantheon-library (9YmUE4pA). The jars must already exist in */build/libs/ with the given version in their name.
+name: Modrinth publish
+description: Upload the Paper and Velocity jars to Modrinth
+inputs:
+  token:
+    description: Modrinth PAT with the scope "Create versions"
+    required: true
+  version:
+    description: Gradle version the jars were built with; also the Modrinth version number
+    required: true
+  channel:
+    description: release, beta or alpha (set explicitly, Modrinth would infer "release" for a -SNAPSHOT)
+    required: true
+  changelog:
+    description: Markdown changelog
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: cloudnode-pro/modrinth-publish@v2
+      with:
+        token: ${{ inputs.token }}
+        project: 9YmUE4pA
+        version: ${{ inputs.version }}
+        name: Pantheon Paper ${{ inputs.version }}
+        channel: ${{ inputs.channel }}
+        changelog: ${{ inputs.changelog }}
+        loaders: paper
+        game-versions: "26.3"
+        files: paper/build/libs/pantheon-paper-${{ inputs.version }}.jar
+
+    - uses: cloudnode-pro/modrinth-publish@v2
+      with:
+        token: ${{ inputs.token }}
+        project: 9YmUE4pA
+        version: ${{ inputs.version }}
+        name: Pantheon Velocity ${{ inputs.version }}
+        channel: ${{ inputs.channel }}
+        changelog: ${{ inputs.changelog }}
+        loaders: velocity
+        game-versions: "26.3"
+        files: velocity/build/libs/pantheon-velocity-${{ inputs.version }}.jar
