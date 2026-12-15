@@ -1,6 +1,7 @@
 # Release: pushing a tag v<version> (e.g. v0.1.0) builds and tests Pantheon, publishes pantheon-api,
 # pantheon-core and agora-client to Maven Central and attaches the Paper and Velocity plugin jars to a
-# GitHub release. The version comes from the tag (-Pversion overrides gradle.properties); no commit is made.
+# GitHub release and to Modrinth (channel release), and updates the Modrinth description from README.md.
+# The version comes from the tag (-Pversion overrides gradle.properties); no commit is made.
 name: Release
 
 on:
@@ -58,3 +59,27 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --title "Pantheon $VERSION" --generate-notes \
             "paper/build/libs/pantheon-paper-$VERSION.jar" \
             "velocity/build/libs/pantheon-velocity-$VERSION.jar"
+
+      - name: Release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "body<<NOTES_EOF"
+            gh release view "$GITHUB_REF_NAME" --json body -q .body
+            echo "NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/modrinth
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          version: ${{ env.VERSION }}
+          channel: release
+          changelog: ${{ steps.notes.outputs.body }}
+
+      - name: Modrinth description from README
+        uses: funnyboy-roks/modrinth-auto-desc@v1.7
+        with:
+          auth-token: ${{ secrets.MODRINTH_TOKEN }}
+          slug: 9YmUE4pA

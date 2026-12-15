@@ -1,5 +1,6 @@
 # Snapshot: every push to main publishes the current -SNAPSHOT version (gradle.properties) of pantheon-api,
-# pantheon-core and agora-client to https://central.sonatype.com/repository/maven-snapshots/.
+# pantheon-core and agora-client to https://central.sonatype.com/repository/maven-snapshots/ and uploads the
+# Paper and Velocity jars to Modrinth as beta <version>-<run id>.
 name: Snapshot
 
 on:
@@ -32,6 +33,7 @@ jobs:
           if [[ "$VERSION" != *-SNAPSHOT ]]; then
             echo "::error::gradle.properties version '$VERSION' is not a -SNAPSHOT"; exit 1
           fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -49,3 +51,15 @@ jobs:
 
       - name: Publish snapshot
         run: ./gradlew publishToMavenCentral --no-configuration-cache
+
+      # Gradle builds reproducible jars and Modrinth rejects a file it already has: the run id makes every jar unique
+      # (and shows in plugin.yml). Only the plugin jars, the Maven snapshot above keeps its -SNAPSHOT version.
+      - name: Plugin jars for Modrinth
+        run: ./gradlew :paper:shadowJar :velocity:shadowJar -Pversion="$VERSION-${{ github.run_id }}"
+
+      - uses: ./.github/actions/modrinth
+        with:
+          token: ${{ secrets.MODRINTH_TOKEN }}
+          version: ${{ env.VERSION }}-${{ github.run_id }}
+          channel: beta
+          changelog: ${{ github.event.head_commit.message }}
