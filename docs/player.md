@@ -67,6 +67,7 @@ public interface PanPlayer extends ForwardingAudience.Single {
     boolean isOnline();                           // irgendwo im Netzwerk
     boolean isLocal();                            // auf diesem Server
     Optional<String> server();                    // aktueller Server, leer wenn offline
+    Optional<Instant> onlineSince();              // Beginn der Netzwerk-Session, gleich über Serverwechsel: Session-Schlüssel
 
     Optional<LocalPanPlayer> local();             // Zugriff auf die synchrone Seite, falls hier
 

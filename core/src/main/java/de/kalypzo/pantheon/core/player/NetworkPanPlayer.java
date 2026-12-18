@@ -14,6 +14,7 @@ import de.kalypzo.pantheon.player.LocalPanPlayer;
 import de.kalypzo.pantheon.player.PanPlayer;
 import de.kalypzo.pantheon.world.NetworkLocation;
 import de.kalypzo.pantheon.world.TeleportResult;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -125,6 +126,12 @@ public final class NetworkPanPlayer implements PanPlayer {
         Optional<String> listed = presence.get(uuid).map(PresenceEntry::server);
         if (listed.isPresent()) return listed;
         return nodeId != null && isLocal() ? Optional.of(nodeId) : Optional.empty();
+    }
+
+    @Override
+    public Optional<Instant> onlineSince() {
+        // Agora restores presence with 0 after a restart: unknown, not 1970
+        return presence.get(uuid).map(PresenceEntry::onlineSince).filter(t -> t.toEpochMilli() > 0);
     }
 
     @Override

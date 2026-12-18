@@ -8,6 +8,7 @@ import de.kalypzo.pantheon.player.LocalPanPlayer;
 import de.kalypzo.pantheon.player.SessionData;
 import de.kalypzo.pantheon.world.NetworkLocation;
 import de.kalypzo.pantheon.world.TeleportResult;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -96,6 +97,11 @@ final class PluginLocalPanPlayer implements LocalPanPlayer {
     @Override
     public Optional<String> server() {
         return network.server();
+    }
+
+    @Override
+    public Optional<Instant> onlineSince() {
+        return network.onlineSince();
     }
 
     @Override

@@ -12,6 +12,7 @@ import de.kalypzo.pantheon.language.MessageType;
 import de.kalypzo.pantheon.player.LocalPanPlayer;
 import de.kalypzo.pantheon.player.PanPlayer;
 import de.kalypzo.pantheon.world.NetworkLocation;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -419,6 +420,11 @@ class MessageBuilderTest {
 
         @Override
         public Optional<String> server() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Instant> onlineSince() {
             return Optional.empty();
         }
 
