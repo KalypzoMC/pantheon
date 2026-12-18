@@ -6,6 +6,7 @@ import de.kalypzo.pantheon.language.MessageKey;
 import de.kalypzo.pantheon.world.NetworkLocation;
 import de.kalypzo.pantheon.world.TeleportResult;
 import java.util.Locale;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -31,6 +32,13 @@ public interface PanPlayer extends ForwardingAudience.Single {
 
     /** Current server, empty if offline. */
     Optional<String> server();
+
+    /**
+     * Start of the player's current network session: set by the proxy login, unchanged by server switches. A new
+     * value means a new login, so it serves as a session key. Empty if offline, or unknown (presence restored
+     * after an Agora restart).
+     */
+    Optional<Instant> onlineSince();
 
     /** The synchronous side, if the player is on this server. */
     Optional<LocalPanPlayer> local();

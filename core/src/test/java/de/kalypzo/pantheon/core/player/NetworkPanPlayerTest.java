@@ -219,6 +219,18 @@ class NetworkPanPlayerTest {
     }
 
     @Test
+    void onlineSinceComesFromThePresenceAndZeroMeansUnknown() {
+        NetworkPanPlayer p = player(language("lobby", "Hallo", "Hello"), LanguageProvider.defaultLocale());
+        assertThat(p.onlineSince()).isEmpty();
+        joinRemote(DE); // Instant.EPOCH: what a reconcile after an Agora restart carries
+        assertThat(p.onlineSince()).isEmpty();
+        Instant login = Instant.ofEpochMilli(1_700_000_000_000L);
+        net.join(new PresenceEntry(id, "Alice", "lobby-2", "proxy-1", DE, login));
+        org.awaitility.Awaitility.await().until(() -> p.onlineSince().isPresent());
+        assertThat(p.onlineSince()).contains(login);
+    }
+
+    @Test
     void equalityIsByUuidAcrossViews() {
         LanguageImpl lang = language("lobby", "Hallo", "Hello");
         NetworkPanPlayer a = player(lang, LanguageProvider.defaultLocale());
@@ -351,6 +363,11 @@ class NetworkPanPlayerTest {
         @Override
         public Optional<String> server() {
             return Optional.of("lobby-1");
+        }
+
+        @Override
+        public Optional<Instant> onlineSince() {
+            return Optional.empty();
         }
 
         @Override
