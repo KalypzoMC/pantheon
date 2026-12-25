@@ -1,6 +1,7 @@
 package de.kalypzo.pantheon.paper;
 
 import de.kalypzo.pantheon.core.player.LoginCoordinator;
+import de.kalypzo.pantheon.core.player.NetworkMove;
 import de.kalypzo.pantheon.paper.audit.AuditListener;
 import de.kalypzo.pantheon.paper.audit.PaperCommandResolver;
 import de.kalypzo.pantheon.core.runtime.Bootstrap;
@@ -8,10 +9,14 @@ import de.kalypzo.pantheon.core.runtime.BootstrapResult;
 import de.kalypzo.pantheon.core.runtime.PantheonRegistry;
 import de.kalypzo.pantheon.language.CommonMessage;
 import de.kalypzo.pantheon.language.Language;
+import de.kalypzo.pantheon.player.PlayerNetworkJoinEvent;
+import de.kalypzo.pantheon.player.PlayerNetworkQuitEvent;
+import de.kalypzo.pantheon.player.PlayerServerSwitchEvent;
 import de.kalypzo.pantheon.spi.PantheonProvider;
 import java.time.Clock;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -120,10 +125,18 @@ public class PantheonPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(arrivals, this);
         getServer().getPluginManager().registerEvents(new AuditListener(rt.audit(), rt.hiddenCommands(),
                 new PaperCommandResolver(getServer()), getLogger()), this); // P-37
+        started.presence().onMove(move -> mainThread.queued().execute(
+                () -> getServer().getPluginManager().callEvent(event(move))));
         // Only referenced behind this check: without PlaceholderAPI its classes are missing.
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             new PantheonExpansion(ownPantheon, rt, getPluginMeta().getVersion()).register();
         }
+    }
+
+    private static Event event(NetworkMove move) {
+        if (move.from() == null) return new PlayerNetworkJoinEvent(move.player(), move.name(), move.to());
+        if (move.to() == null) return new PlayerNetworkQuitEvent(move.player(), move.name(), move.from());
+        return new PlayerServerSwitchEvent(move.player(), move.name(), move.from(), move.to());
     }
 
     /** The shared runtime, or null while Pantheon is not enabled. */

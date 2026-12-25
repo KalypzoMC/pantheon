@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Node-local copy of the network presence (player.md §3, §5). Fed by the backend snapshot and presence events.
@@ -44,17 +46,34 @@ public final class PresenceCache {
 
     private volatile State state = State.of(List.of());
     private final Object writeLock = new Object();
+    private final VisitTracker visits = new VisitTracker(this::moved);
+    private volatile @Nullable Consumer<NetworkMove> moveListener;
 
     public PresenceCache(PresenceBackend backend) {
         Subscription sub = backend.onPresenceChanged(this::apply);
         try {
             synchronized (writeLock) {
-                state = State.of(backend.snapshot());
+                Collection<PresenceEntry> all = backend.snapshot();
+                state = State.of(all);
+                visits.replace(all);
             }
         } catch (RuntimeException | Error e) {
             sub.unsubscribe();
             throw e;
         }
+    }
+
+    /**
+     * The one listener for joins, switches and quits, in order per player. It is called under the write lock and must
+     * only hand over to another thread.
+     */
+    public void onMove(Consumer<NetworkMove> listener) {
+        moveListener = listener;
+    }
+
+    private void moved(NetworkMove move) {
+        Consumer<NetworkMove> l = moveListener;
+        if (l != null) l.accept(move);
     }
 
     public Optional<PresenceEntry> get(UUID player) {
@@ -75,9 +94,19 @@ public final class PresenceCache {
     private void apply(PresenceChange change) {
         synchronized (writeLock) {
             switch (change) {
-                case PresenceChange.Replaced r -> state = State.of(r.all());
-                case PresenceChange.Upsert u -> state.put(u.e());
-                case PresenceChange.Removed r -> state.remove(r.player());
+                case PresenceChange.Replaced r -> {
+                    state = State.of(r.all());
+                    visits.replace(r.all());
+                }
+                case PresenceChange.Upsert u -> {
+                    PresenceEntry before = state.entries().get(u.e().player());
+                    state.put(u.e());
+                    visits.upsert(before, u.e());
+                }
+                case PresenceChange.Removed r -> {
+                    state.remove(r.player());
+                    visits.remove(r.player());
+                }
             }
         }
     }

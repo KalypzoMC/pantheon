@@ -146,6 +146,35 @@ public interface PanPlayerFactory {
 
 `pantheon.getPlayer(bukkitPlayer)` ist eine Kurzform für `pantheon.players().local(bukkitPlayer)`.
 
+### Beitreten, Wechseln, Verlassen
+
+Drei normale Bukkit-Events melden, was im ganzen Netzwerk passiert:
+
+| Event                     | Wann                                             | Enthält außer `uniqueId()` und `name()` |
+|---------------------------|--------------------------------------------------|-----------------------------------------|
+| `PlayerNetworkJoinEvent`  | Der Spieler erreicht seinen ersten Server        | `server()`                              |
+| `PlayerServerSwitchEvent` | Er wechselt den Server                           | `from()`, `to()`                        |
+| `PlayerNetworkQuitEvent`  | Er verlässt das Netzwerk                         | `server()`, der letzte Server           |
+
+```java
+@EventHandler
+public void onJoin(PlayerNetworkJoinEvent event) {
+    for (LocalPanPlayer player : pantheon.players().onlineLocal()) {
+        player.sendMessage(ChatMessage.JOINED, Arg.arg("player", event.name()));
+    }
+}
+```
+
+- **Jeder Server feuert jedes Event.** Für eine Anzeige an die Spieler dieses Servers ist das richtig. Was im Netzwerk
+  nur einmal passieren darf (Belohnung, Discord-Nachricht), liefe einmal pro Server.
+- **Der Proxy-Login allein ist kein Join.** Wer vor dem ersten Server abbricht, löst weder Join noch Quit aus.
+- **Ein Join heißt nicht, dass der Client die Welt schon anzeigt.** Zu `PlayerJoinEvent` und `PlayerQuitEvent` gibt es
+  keine feste Reihenfolge.
+- **Nach einem Ausfall wird nichts nachgeholt.** Ist dieser Server von Agora getrennt, fehlen die Events aus dieser
+  Zeit. Wer wissen will, wer online ist, fragt `players().online()` und führt keine eigene Liste.
+- **Verliert ein Proxy die Verbindung zu Agora**, gelten seine Spieler als gegangen, auch wenn sie weiterspielen. Sind
+  sie wieder da, folgt ein neuer Join.
+
 ---
 
 ## 4. Nachrichten
@@ -475,6 +504,9 @@ liegt in dessen Verantwortung: Ein `thenAccept` ohne `exceptionally` verschluckt
 - **Login-Timeout 5 s** als Default, per Config änderbar.
 - **`rank`** ist die Anzahl der Spieler mit größerem Wert + 1. Bei Gleichstand haben alle denselben Platz.
 - **`onChange`-Listener laufen auf dem Main-Thread** ([data.md §4](data.md#gecachte-stores)).
+- **Join, Wechsel und Quit sind Bukkit-Events** mit UUID und Name statt eines `PanPlayer`: Dessen Kurzformen hängen an
+  den Texten eines Plugins, ein Event geht an alle. Ein Listener mit `null` für „vorher“ und „nachher“ wurde verworfen,
+  weil man ihn schlecht findet und leicht falsch benutzt.
 - **Pre-Login schreibt `pantheon.name`.** Wird der Login abgebrochen (etwa weil ein anderes Plugin `PlayerLoginEvent`
   ablehnt) oder kommt innerhalb von 5 Minuten kein Join, gibt der Node den Spieler frei (`release`). Sonst bliebe er
   für immer Halter.
