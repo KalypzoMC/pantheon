@@ -20,7 +20,8 @@ player.sendMessage(ShopMessage.BOUGHT, arg("kit", "vip"));
 - **Player data without SQL**: typed fields as constants, atomic operations (`inc`, `transfer`) run in the database.
   Data is loaded before the `PlayerJoinEvent`, reads are synchronous. → [docs/data.md](docs/data.md)
 - **Network-wide players**: `PanPlayer` works for every player in the network, even on another server: send
-  messages, look up their location, teleport, switch servers. → [docs/player.md](docs/player.md)
+  messages, look up their location, teleport, switch servers. `PlayerNetworkJoinEvent`,
+  `PlayerServerSwitchEvent` and `PlayerNetworkQuitEvent` tell every server who comes, moves and goes. → [docs/player.md](docs/player.md)
 - **Language API**: message keys as an enum, YAML language files per plugin, MiniMessage, every recipient in their own
   language, player input safe by default. → [docs/language.md](docs/language.md)
 - **Shared theme**: one `theme.yml` per server defines the styles (`<success>`, `<deny>`, `<h1>` …) for all plugins.
