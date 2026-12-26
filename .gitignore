@@ -5,7 +5,8 @@ build
 # Ignore Kotlin plugin data
 .kotlin
 .idea
-.claude
+.claude/*
+!.claude/skills/
 docs/superpowers
 
 # P-28 dev network: never commit server jars, world data or logs (worlds live in Docker volumes)
